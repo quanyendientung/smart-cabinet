@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     his_base_url: str = ""
     his_api_key: str = ""
 
+    # FHIR R4 Server (Hospital Information System)
+    fhir_base_url: str = ""
+    fhir_client_id: str = ""
+    fhir_client_secret: str = ""
+    fhir_token_url: str = ""
+
     class Config:
         env_file = ".env"
         case_sensitive = False

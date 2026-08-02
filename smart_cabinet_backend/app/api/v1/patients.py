@@ -1,7 +1,8 @@
 """Patient management API endpoints."""
 
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 import uuid
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
@@ -13,7 +14,93 @@ from app.schemas.patient import (
     PatientCreate, PatientUpdate, PatientResponse, PatientSearchResponse
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/patients", tags=["Patients"])
+
+
+# ============================================================================
+# HIS Sync Endpoint (FHIR R4)
+# ============================================================================
+
+from app.core.config import settings
+
+
+def get_fhir_sync_service():
+    """
+    Dependency injector for the HIS Synchronization Service.
+
+    Returns None if FHIR settings are not configured - the endpoint
+    will return 503 in that case.
+    """
+    if not all([
+        getattr(settings, "fhir_base_url", ""),
+        getattr(settings, "fhir_client_id", ""),
+        getattr(settings, "fhir_client_secret", ""),
+        getattr(settings, "fhir_token_url", ""),
+    ]):
+        return None
+
+    from app.his.fhir_client_extended import FHIRApiClient
+    from app.his.fhir_sync_service import FhirSynchronizationService
+
+    client = FHIRApiClient(
+        base_url=settings.fhir_base_url,
+        client_id=settings.fhir_client_id,
+        client_secret=settings.fhir_client_secret,
+        token_url=settings.fhir_token_url,
+    )
+    return FhirSynchronizationService(fhir_client=client)
+
+
+@router.post("/{patient_mrn}/sync-his", status_code=status.HTTP_200_OK)
+async def synchronize_patient_records(
+    patient_mrn: str,
+    db: Session = Depends(get_db),
+    sync_service=Depends(get_fhir_sync_service),
+) -> Dict[str, Any]:
+    """
+    Forces an immediate, synchronous data reconciliation between the internal
+    repository and the external Hospital Information System (HIS) via FHIR R4.
+
+    Pulls:
+    - Patient demographics
+    - Active MedicationRequest resources
+    """
+    if sync_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="FHIR HIS integration is not configured on this deployment",
+        )
+
+    try:
+        # 1. Synchronize demographic vectors
+        patient = await sync_service.synchronize_patient(
+            db,
+            mrn_system="urn:oid:1.2.36.146.595.217.0.1",
+            mrn_value=patient_mrn,
+        )
+
+        # 2. Synchronize active dispensing requests
+        orders = await sync_service.synchronize_medication_requests(db, patient)
+
+        return {
+            "status": "success",
+            "patient_synchronized": patient.full_name if hasattr(patient, "full_name") else f"{patient.first_name} {patient.last_name}",
+            "patient_mrn": patient.mrn,
+            "active_orders_synced": len(orders),
+        }
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"HIS sync failed for MRN {patient_mrn}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"HIS Interoperability Failure: {str(e)}",
+        )
 
 
 @router.get("/", response_model=List[PatientResponse])

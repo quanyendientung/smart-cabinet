@@ -1,0 +1,1 @@
+"""HIS synchronization tests."""
