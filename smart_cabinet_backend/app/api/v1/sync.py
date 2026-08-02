@@ -4,15 +4,18 @@ from datetime import datetime
 from typing import Optional
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user_id
+from app.core.config import get_settings
 from app.models.user import User
 from app.models.order import MedicationOrder
+from app.his import FHIRApiClient, FhirSynchronizationService
 
 router = APIRouter(prefix="/sync", tags=["Synchronization"])
+settings = get_settings()
 
 
 @router.get("/full")
@@ -146,3 +149,94 @@ async def incremental_sync(
             for o in orders
         ],
     }
+
+
+@router.post("/his/patient/{mrn}")
+async def sync_patient_from_his(
+    mrn: str,
+    mrn_system: str = Query(default="http://hospital.example.com/mrn", description="MRN identifier system"),
+    db: Session = Depends(get_db),
+    current_user_id: str = Depends(get_current_user_id)
+):
+    """
+    Synchronize a patient from the Hospital Information System via FHIR.
+    
+    Fetches patient demographics and active medication orders from the HIS
+    and creates/updates the patient record in the local database.
+    """
+    if not settings.his_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="HIS integration is not enabled"
+        )
+    
+    fhir_client = FHIRApiClient(
+        base_url=settings.his_base_url,
+        client_id=settings.his_api_key or "client_id",
+        client_secret="client_secret",
+        token_url=f"{settings.his_base_url}/oauth2/token"
+    )
+    
+    try:
+        sync_service = FhirSynchronizationService(fhir_client)
+        patient = await sync_service.synchronize_patient(db, mrn_system, mrn)
+        
+        return {
+            "status": "success",
+            "patientId": patient.id,
+            "mrn": patient.mrn,
+            "name": patient.full_name,
+            "syncedAt": datetime.utcnow().isoformat(),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Sync failed: {str(e)}")
+    finally:
+        await fhir_client.close()
+
+
+@router.post("/his/patient/{mrn}/orders")
+async def sync_patient_orders_from_his(
+    mrn: str,
+    mrn_system: str = Query(default="http://hospital.example.com/mrn", description="MRN identifier system"),
+    db: Session = Depends(get_db),
+    current_user_id: str = Depends(get_current_user_id)
+):
+    """
+    Synchronize active medication orders for a patient from the HIS via FHIR.
+    
+    Fetches active MedicationRequests from the HIS and creates local order records.
+    """
+    if not settings.his_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="HIS integration is not enabled"
+        )
+    
+    fhir_client = FHIRApiClient(
+        base_url=settings.his_base_url,
+        client_id=settings.his_api_key or "client_id",
+        client_secret="client_secret",
+        token_url=f"{settings.his_base_url}/oauth2/token"
+    )
+    
+    try:
+        sync_service = FhirSynchronizationService(fhir_client)
+        
+        patient = await sync_service.synchronize_patient(db, mrn_system, mrn)
+        orders = await sync_service.synchronize_patient_orders(db, patient, mrn_system, mrn)
+        
+        return {
+            "status": "success",
+            "patientId": patient.id,
+            "ordersCreated": len(orders),
+            "orderIds": [o.id for o in orders],
+            "syncedAt": datetime.utcnow().isoformat(),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Sync failed: {str(e)}")
+    finally:
+        await fhir_client.close()

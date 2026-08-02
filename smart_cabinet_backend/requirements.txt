@@ -32,3 +32,6 @@ websockets>=12.0
 
 # Utilities
 aiohttp>=3.9.0
+
+# FHIR Integration
+fhir.resources>=6.5.0
