@@ -1,0 +1,300 @@
+# Performance Testing in CI/CD
+# Runs k6 tests as part of the CI pipeline
+
+name: Performance Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_type:
+        description: 'Test type to run'
+        required: true
+        default: 'smoke'
+        type: choice
+        options:
+          - smoke
+          - load
+          - stress
+          - spike
+          - workflow
+          - all
+      environment:
+        description: 'Environment to test'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+  schedule:
+    # Run performance tests daily at 2 AM
+    - cron: '0 2 * * *'
+
+env:
+  K6_CLOUD_TOKEN: ${{ secrets.K6_CLOUD_TOKEN }}
+
+jobs:
+  # ===========================================
+  # Performance Test Setup
+  # ===========================================
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      backend_url: ${{ steps.setup.outputs.backend_url }}
+      test_type: ${{ github.event.inputs.test_type || 'smoke' }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Start Backend Services
+        run: |
+          cd deployment
+          cp .env.example .env
+          docker compose up -d postgres redis
+          
+          # Wait for services
+          timeout=60
+          while [ $timeout -gt 0 ]; do
+            if docker compose exec -T postgres pg_isready -U postgres > /dev/null 2>&1; then
+              echo "PostgreSQL ready"
+              break
+            fi
+            sleep 1
+            timeout=$((timeout - 1))
+          done
+
+      - name: Setup Backend
+        run: |
+          cd smart_cabinet_backend
+          pip install -r requirements.txt
+          alembic upgrade head
+          uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+          sleep 5
+
+      - id: setup
+        name: Save setup info
+        run: |
+          echo "backend_url=http://localhost:8000" >> $GITHUB_OUTPUT
+
+  # ===========================================
+  # Smoke Test
+  # ===========================================
+  smoke-test:
+    needs: setup
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run k6
+        uses: grafana/k6-action@v0.2.0
+        with:
+          filename: performance-testing/k6-load-test.js
+          env: |
+            BASE_URL=${{ needs.setup.outputs.backend_url }}
+
+      - name: Upload Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test-results
+          path: |
+            **/summary.json
+            **/*results*.json
+          retention-days: 7
+
+  # ===========================================
+  # Load Test (on schedule or manual)
+  # ===========================================
+  load-test:
+    needs: setup
+    runs-on: ubuntu-latest
+    if: github.event.inputs.test_type == 'load' || github.event.inputs.test_type == 'all' || github.event_name == 'schedule'
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Load Test
+        uses: grafana/k6-action@v0.2.0
+        with:
+          filename: performance-testing/k6-load-test.js
+          flags: --tag test_type=load
+        env:
+          BASE_URL: ${{ needs.setup.outputs.backend_url }}
+
+      - name: Upload Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-test-results
+          path: |
+            **/summary.json
+            **/*results*.json
+          retention-days: 30
+
+      - name: Comment PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '## Performance Load Test Results\n\n' +
+                    'Tests completed. See artifacts for detailed metrics.'
+            })
+
+  # ===========================================
+  # Stress Test
+  # ===========================================
+  stress-test:
+    needs: setup
+    runs-on: ubuntu-latest
+    if: github.event.inputs.test_type == 'stress' || github.event.inputs.test_type == 'all'
+    timeout-minutes: 30
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Stress Test
+        uses: grafana/k6-action@v0.2.0
+        with:
+          filename: performance-testing/k6-stress-test.js
+          flags: --tag test_type=stress
+        env:
+          BASE_URL: ${{ needs.setup.outputs.backend_url }}
+
+      - name: Upload Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stress-test-results
+          path: |
+            **/summary.json
+            **/*results*.json
+          retention-days: 30
+
+  # ===========================================
+  # Spike Test
+  # ===========================================
+  spike-test:
+    needs: setup
+    runs-on: ubuntu-latest
+    if: github.event.inputs.test_type == 'spike' || github.event.inputs.test_type == 'all'
+    timeout-minutes: 20
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Spike Test
+        uses: grafana/k6-action@v0.2.0
+        with:
+          filename: performance-testing/k6-spike-test.js
+        env:
+          BASE_URL: ${{ needs.setup.outputs.backend_url }}
+
+      - name: Upload Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spike-test-results
+          path: |
+            **/summary.json
+            **/*results*.json
+          retention-days: 30
+
+  # ===========================================
+  # Workflow Test
+  # ===========================================
+  workflow-test:
+    needs: setup
+    runs-on: ubuntu-latest
+    if: github.event.inputs.test_type == 'workflow' || github.event.inputs.test_type == 'all'
+    timeout-minutes: 20
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run Workflow Test
+        uses: grafana/k6-action@v0.2.0
+        with:
+          filename: performance-testing/k6-workflow-test.js
+        env:
+          BASE_URL: ${{ needs.setup.outputs.backend_url }}
+
+      - name: Upload Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workflow-test-results
+          path: |
+            **/summary.json
+            **/*results*.json
+          retention-days: 30
+
+  # ===========================================
+  # Cleanup
+  # ===========================================
+  cleanup:
+    needs: [setup, smoke-test, load-test, stress-test, spike-test, workflow-test]
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+      - name: Cleanup Docker
+        run: |
+          cd deployment
+          docker compose down -v 2>/dev/null || true
+
+  # ===========================================
+  # Performance Report
+  # ===========================================
+  report:
+    needs: [setup, smoke-test, load-test, stress-test, spike-test, workflow-test, cleanup]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event.inputs.test_type == 'all'
+    
+    steps:
+      - name: Download Results
+        uses: actions/download-artifact@v4
+        with:
+          path: results/
+          
+      - name: Generate Report
+        run: |
+          echo "# Performance Test Report" > performance-report.md
+          echo "" >> performance-report.md
+          echo "Date: ${{ github.event.schedule && 'Scheduled' || 'Manual' }}" >> performance-report.md
+          echo "" >> performance-report.md
+          
+          for result in results/*/summary.json; do
+            test_name=$(dirname "$result" | xargs basename)
+            echo "## $test_name" >> performance-report.md
+            cat "$result" >> performance-report.md
+            echo "" >> performance-report.md
+          done
+          
+      - name: Post Report
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('performance-report.md', 'utf8');
+            
+            github.rest.repos.createCommitComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: context.sha,
+              body: '## Performance Test Report\n\n' + report
+            });

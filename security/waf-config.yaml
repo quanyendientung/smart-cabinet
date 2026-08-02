@@ -1,0 +1,224 @@
+# Web Application Firewall Configuration
+# Compatible with Cloudflare, AWS WAF, and ModSecurity
+
+waf:
+  # Core Rule Set (CRS) Configuration
+  crs:
+    enabled: true
+    paranoia_level: 1  # 1=Low, 2=Medium, 3=High, 4=Extreme
+    inbound_threshold: 100
+    outbound_threshold: 100
+
+  # Request Filtering Rules
+  rules:
+    # SQL Injection Protection
+    - id: 1001
+      name: "SQL Injection Detection"
+      enabled: true
+      action: block
+      conditions:
+        - field: request.query_string
+          pattern: "(?i)(union.*select|select.*from|insert.*into|delete.*from|drop.*table|update.*set)"
+        - field: request.body
+          pattern: "(?i)(union.*select|select.*from|insert.*into|delete.*from|drop.*table)"
+        - field: request.uri
+          pattern: "(\\%27)|(\\')|(\\%23)|(#)"
+
+    # XSS Protection
+    - id: 1002
+      name: "XSS Attack Detection"
+      enabled: true
+      action: block
+      conditions:
+        - field: request.query_string
+          pattern: "(?i)(<script[^>]*>|</script>|javascript:|onerror=|onload=)"
+        - field: request.body
+          pattern: "(?i)(<script[^>]*>|</script>|javascript:|onerror=|onload=)"
+        - field: request.headers.user_agent
+          pattern: "(?i)(<script|alert\\(|document\\.cookie)"
+
+    # Command Injection Protection
+    - id: 1003
+      name: "Command Injection Detection"
+      enabled: true
+      action: block
+      conditions:
+        - field: request.query_string
+          pattern: "([;&|`$]|\\b(cat|ls|dir|echo|rm|del|copy|move|shutdown|reboot)\\b)"
+        - field: request.uri
+          pattern: "(\\.\\./|\\.\\.\\\\|etc/passwd|c:\\\\windows)"
+
+    # Rate Limiting
+    - id: 2001
+      name: "Global Rate Limit"
+      enabled: true
+      action: throttle
+      conditions:
+        - field: remote_addr
+      limits:
+        requests: 1000
+        window: 60
+
+    - id: 2002
+      name: "Auth Rate Limit"
+      enabled: true
+      action: block
+      conditions:
+        - field: request.uri
+          pattern: "^/api/v1/auth/"
+      limits:
+        requests: 10
+        window: 60
+
+    - id: 2003
+      name: "API Rate Limit"
+      enabled: true
+      action: throttle
+      conditions:
+        - field: request.uri
+          pattern: "^/api/v1/"
+      limits:
+        requests: 1000
+        window: 60
+
+    # IP Reputation
+    - id: 3001
+      name: "Block Known Malicious IPs"
+      enabled: true
+      action: block
+      conditions:
+        - field: remote_addr
+          list: "malicious_ips"
+
+    - id: 3002
+      name: "Block Tor Exit Nodes"
+      enabled: true
+      action: challenge
+      conditions:
+        - field: remote_addr
+          list: "tor_exit_nodes"
+
+    # Geographic Blocking
+    - id: 4001
+      name: "Geo Blocking"
+      enabled: false
+      action: block
+      countries:
+        - "XX"  # Add country codes to block
+
+  # Bot Management
+  bot_protection:
+    enabled: true
+    challenge_suspicious: true
+    challenge_unknown: false
+    verified_bots:
+      - "Googlebot"
+      - "Bingbot"
+      - "Slurp"
+      - "DuckDuckBot"
+      - "Baiduspider"
+      - "YandexBot"
+
+  # OWASP Top 10 Protection
+  owasp_protection:
+    enabled: true
+    protections:
+      - name: "A01 - Broken Access Control"
+        enabled: true
+        rules:
+          - "Enforce access control on all protected endpoints"
+          - "Deny access to admin paths for non-admin users"
+          - "Rate limit API endpoints"
+          - "Log access control failures"
+
+      - name: "A02 - Cryptographic Failures"
+        enabled: true
+        rules:
+          - "Enforce TLS 1.3 minimum"
+          - "Verify SSL certificates"
+          - "Use strong encryption algorithms"
+
+      - name: "A03 - Injection"
+        enabled: true
+        rules:
+          - "Block SQL injection patterns"
+          - "Block command injection patterns"
+          - "Block LDAP injection patterns"
+          - "Block XSS patterns"
+
+      - name: "A04 - Insecure Design"
+        enabled: true
+        rules:
+          - "Rate limit sensitive endpoints"
+          - "Require MFA for sensitive operations"
+          - "Implement account lockout"
+
+      - name: "A05 - Security Misconfiguration"
+        enabled: true
+        rules:
+          - "Block directory enumeration"
+          - "Block access to sensitive files"
+          - "Remove server version headers"
+
+      - name: "A06 - Vulnerable Components"
+        enabled: true
+        rules:
+          - "Monitor for vulnerable dependencies"
+          - "Block known vulnerable patterns"
+
+      - name: "A07 - Auth Failures"
+        enabled: true
+        rules:
+          - "Rate limit login attempts"
+          - "Enforce strong passwords"
+          - "Require MFA"
+          - "Log authentication failures"
+
+      - name: "A08 - Data Integrity Failures"
+        enabled: true
+        rules:
+          - "Verify request integrity"
+          - "Log data modifications"
+
+      - name: "A09 - Logging Failures"
+        enabled: true
+        rules:
+          - "Log all security events"
+          - "Alert on suspicious activity"
+
+      - name: "A10 - SSRF"
+        enabled: true
+        rules:
+          - "Block internal IP addresses in requests"
+          - "Block known SSRF patterns"
+
+  # Custom Error Pages
+  error_pages:
+    403: "/errors/403.html"
+    404: "/errors/404.html"
+    429: "/errors/429.html"
+    500: "/errors/500.html"
+    503: "/errors/503.html"
+
+  # Logging Configuration
+  logging:
+    enabled: true
+    level: "info"
+    include_raw_request: false
+    mask_sensitive: true
+    sensitive_fields:
+      - "password"
+      - "authorization"
+      - "x-api-key"
+      - "cookie"
+      - "ssn"
+      - "credit_card"
+
+  # Exclusions (Paths that bypass WAF)
+  exclusions:
+    - path: "/health"
+      disable_rules: true
+    - path: "/metrics"
+      disable_rules: true
+    - path: "/api/v1/webhook"
+      disable_rules: ["3001"]  # Disable IP reputation for webhooks

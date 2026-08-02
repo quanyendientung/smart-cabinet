@@ -1,0 +1,46 @@
+# Smart Cabinet Edge Controller - Development Dockerfile
+# For testing edge controller in Docker (production runs on dedicated hardware)
+
+FROM python:3.11-slim
+
+# Set environment variables
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    QT_QPA_PLATFORM=offscreen \
+    DISPLAY=
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libpq-dev \
+    libopencv-dev \
+    libzbar0 \
+    libzbar-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create app directory
+WORKDIR /app
+
+# Copy requirements
+COPY smart_cabinet_edge/requirements.txt /app/requirements.txt
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+# Copy application code
+COPY smart_cabinet_edge/ /app/
+
+# Create necessary directories
+RUN mkdir -p /app/logs /app/data /app/models
+
+# Expose port (if running HTTP server)
+EXPOSE 5000
+
+# Environment variables
+ENV API_BASE_URL=http://localhost:8000/api/v1
+ENV ENVIRONMENT=development
+ENV LOG_LEVEL=DEBUG
+
+# Run the application
+CMD ["python", "-m", "smart_cabinet_edge"]

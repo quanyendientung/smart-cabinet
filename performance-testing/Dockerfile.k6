@@ -1,0 +1,17 @@
+# K6 Performance Testing Docker Image
+FROM grafana/k6:latest
+
+# Install additional tools
+RUN apk add --no-cache \
+    curl \
+    jq \
+    bash
+
+# Copy test files
+COPY k6-*.js /tests/
+
+# Set working directory
+WORKDIR /tests
+
+# Default command
+CMD ["run", "/tests/k6-load-test.js"]

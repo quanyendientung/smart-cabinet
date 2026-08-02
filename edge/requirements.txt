@@ -1,0 +1,38 @@
+# Edge Controller Dependencies
+# Smart Cabinet IoT Edge Controller
+# Python 3.10+
+
+# HTTP & WebSocket
+httpx>=0.28.0
+websockets>=16.0
+
+# Data Validation
+pydantic>=2.0.0
+
+# TPM 2.0 Interface
+# Install on Linux edge device:
+#   sudo apt-get install -y tpm2-tools tpm2-abrmd
+# tpm2-pytss>=2.4.0
+
+# Hardware Abstraction Layer (GPIO, I2C, SPI)
+# Install on Raspberry Pi or similar SBC:
+#   pip install gpiozero
+#   sudo apt-get install -y python3-gpiozero
+
+gpiozero>=1.6.0
+
+# I2C Sensors (TMP102, etc.)
+smbus2>=0.4.0
+
+# SPI RFID/NFC Readers (MFRC522)
+# Install: pip install mfrc522
+mfrc522>=0.0.7
+
+# Optional: DHT22 Temperature/Humidity Sensor
+# Install: pip install Adafruit-DHT
+# Adafruit-DHT>=1.4.0
+
+# Development & Testing
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+pytest-cov>=4.0.0

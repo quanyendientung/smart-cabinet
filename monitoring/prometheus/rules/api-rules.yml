@@ -1,0 +1,96 @@
+# Smart Cabinet API Alert Rules
+groups:
+  - name: smartcabinet_api
+    interval: 30s
+    rules:
+      # High API latency
+      - alert: APIHighLatency
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="smartcabinet-backend"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "High API latency detected"
+          description: "API p95 latency is {{ $value | humanizeDuration }} (threshold: 1s)"
+          runbook_url: "https://docs.smartcabinet.local/runbooks/high-latency"
+
+      # Very high API latency
+      - alert: APIVeryHighLatency
+        expr: histogram_quantile(0.99, rate(http_request_duration_seconds_bucket{job="smartcabinet-backend"}[5m])) > 2
+        for: 2m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "Critical API latency"
+          description: "API p99 latency is {{ $value | humanizeDuration }} (threshold: 2s)"
+          runbook_url: "https://docs.smartcabinet.local/runbooks/critical-latency"
+
+      # High error rate
+      - alert: APIHighErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.01
+        for: 3m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "High API error rate"
+          description: "API error rate is {{ $value | humanizePercentage }} (threshold: 1%)"
+
+      # Critical error rate
+      - alert: APICriticalErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "Critical API error rate"
+          description: "API error rate is {{ $value | humanizePercentage }} (threshold: 5%)"
+
+      # Backend down
+      - alert: BackendDown
+        expr: up{job="smartcabinet-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "Backend service is down"
+          description: "Smart Cabinet API has been unreachable for 1 minute"
+          runbook_url: "https://docs.smartcabinet.local/runbooks/backend-down"
+
+      # High request rate
+      - alert: APIHighRequestRate
+        expr: sum(rate(http_requests_total[5m])) > 1000
+        for: 5m
+        labels:
+          severity: info
+          service: api
+        annotations:
+          summary: "High API request rate"
+          description: "Request rate is {{ $value | humanize }} req/s"
+
+      # Authentication failures
+      - alert: HighAuthFailureRate
+        expr: sum(rate(http_requests_total{path=~"/api/v1/auth.*", status="401"}[5m])) / sum(rate(http_requests_total{path=~"/api/v1/auth.*"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "High authentication failure rate"
+          description: "{{ $value | humanizePercentage }} of authentication attempts are failing"
+
+      # Endpoint-specific latency
+      - alert: OrderEndpointHighLatency
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{path=~"/api/v1/orders.*"}[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+          endpoint: orders
+        annotations:
+          summary: "Order endpoint high latency"
+          description: "Orders endpoint p95 latency is {{ $value | humanizeDuration }}"

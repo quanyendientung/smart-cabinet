@@ -1,0 +1,234 @@
+name: Security Scanning
+
+on:
+  schedule:
+    - cron: '0 0 * * 0'  # Weekly on Sunday
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.py'
+      - '**.js'
+      - '**.ts'
+      - '**.tsx'
+      - 'requirements*.txt'
+      - 'package*.json'
+
+concurrency:
+  group: security-scan
+  cancel-in-progress: true
+
+jobs:
+  dependency-scan:
+    name: Dependency Vulnerabilities
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Python dependencies
+      - name: Run pip-audit (Python)
+        uses: pypa/gh-action-pip-audit@v1
+        with:
+          requirements: backend/requirements.txt
+          ignore-vulns: "CLI argument is deprecated"
+        continue-on-error: true
+
+      # Node.js dependencies
+      - name: Run npm audit (Node)
+        if: runner.os == 'Linux'
+        run: |
+          npm audit --audit-level=high --json > npm-audit.json || true
+        continue-on-error: true
+        working-directory: mobile-app
+
+      - name: Upload npm audit results
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: mobile-app/npm-audit.json
+          retention-days: 30
+
+  code-scanning:
+    name: Code Analysis
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python, javascript, typescript
+          queries: security-extended
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:python,javascript,typescript"
+
+  secrets-scan:
+    name: Secret Detection
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog
+        uses: edplato/trufflehog-actions-scan@v1.0.11
+        with:
+          scanDepth: 5000
+          terse: true
+          exit_code: false
+
+  container-scan:
+    name: Container Security
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: |
+          docker build -t smart-cabinet:test ./backend
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'smart-cabinet:test'
+          format: 'json'
+          output: 'trivy-results.json'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Run Trivy config scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: './backend'
+          security-checks: 'config'
+          format: 'json'
+          output: 'trivy-config.json'
+
+      - name: Upload Trivy reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-reports
+          path: |
+            trivy-results.json
+            trivy-config.json
+          retention-days: 30
+
+  sast-scan:
+    name: Static Analysis (SAST)
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Python SAST
+      - name: Run Semgrep (Python)
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: p/pythonlang-security
+          targets: backend/
+        continue-on-error: true
+
+      # JavaScript/TypeScript SAST
+      - name: Run Semgrep (JS/TS)
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: p/javascript
+          targets: mobile-app/src/
+        continue-on-error: true
+
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          sha: ${{ github.event.pull_request.head.sha }}
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high,critical
+          allow-dependencies-licenses: |
+            MIT
+            Apache-2.0
+            BSD-2-Clause
+            BSD-3-Clause
+            ISC
+
+  generate-report:
+    name: Generate Security Report
+    runs-on: ubuntu-latest
+    needs: [dependency-scan, code-scanning, secrets-scan, container-scan]
+    if: github.event_name == 'schedule'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate report summary
+        run: |
+          cat << 'EOF' > security-report.md
+          # Smart Cabinet Security Report
+          
+          Generated: $(date -Iseconds)
+          
+          ## Scan Results
+          
+          This report summarizes security scan results from:
+          - Dependency vulnerabilities
+          - Code analysis (CodeQL)
+          - Secret detection (TruffleHog)
+          - Container scanning (Trivy)
+          - Static analysis (Semgrep)
+          
+          ## Actions Required
+          
+          Review any HIGH or CRITICAL findings and address them promptly.
+          
+          For questions, contact: security@smartcabinet.local
+          EOF
+          cat security-report.md
+
+      - name: Create issue for findings
+        uses: actions/create-issue@v1
+        with:
+          title: "Security Scan Report - ${{ github.ref_name }}"
+          body: |
+            ## Security Scan Completed
+            
+            Automated security scanning has completed.
+            
+            Please review the scan results and address any findings.
+            
+            **Run:** ${{ github.run_id }}
+            **Date:** ${{ github.event.head_commit.timestamp }}
+          labels: security, automated
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: security-report.md
+          retention-days: 90

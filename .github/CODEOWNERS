@@ -1,0 +1,29 @@
+# Code Owners
+# This file defines who owns which parts of the codebase
+
+# Default owners for everything
+*       @smart-cabinet/dev-team
+
+# Backend specific
+/backend/          @smart-cabinet/backend-team @smart-cabinet/dev-team
+*.py               @smart-cabinet/backend-team @smart-cabinet/dev-team
+
+# Mobile app specific
+/mobile-app/       @smart-cabinet/mobile-team @smart-cabinet/dev-team
+*.tsx              @smart-cabinet/mobile-team @smart-cabinet/dev-team
+*.ts               @smart-cabinet/mobile-team @smart-cabinet/dev-team
+
+# Infrastructure
+/.github/          @smart-cabinet/devops-team
+/deploy/           @smart-cabinet/devops-team
+/docker-compose*   @smart-cabinet/devops-team
+Dockerfile*        @smart-cabinet/devops-team
+
+# Documentation
+/docs/             @smart-cabinet/docs-team
+*.md               @smart-cabinet/docs-team
+
+# Security sensitive
+**/auth*           @smart-cabinet/security-team
+**/security*       @smart-cabinet/security-team
+**/permission*     @smart-cabinet/security-team

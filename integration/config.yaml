@@ -1,0 +1,140 @@
+# FHIR Client Configuration
+# Healthcare Interoperability Settings
+
+# FHIR Server Settings
+fhir:
+  base_url: "https://his.hospital.local/fhir"
+  version: "R4"
+  timeout: 30
+  max_retries: 3
+  retry_delay: 1
+  
+  # Authentication
+  auth:
+    type: "oauth2"  # oauth2, basic, api_key
+    oauth2:
+      token_url: "https://his.hospital.local/oauth2/token"
+      client_id: "${FHIR_CLIENT_ID}"
+      client_secret: "${FHIR_CLIENT_SECRET}"
+      scope: "system/*.read system/*.write"
+    basic:
+      username: "${FHIR_USERNAME}"
+      password: "${FHIR_PASSWORD}"
+    api_key:
+      key: "${FHIR_API_KEY}"
+  
+  # Pagination
+  pagination:
+    default_page_size: 50
+    max_page_size: 500
+
+# HL7 v2 Settings
+hl7:
+  enabled: true
+  host: "0.0.0.0"
+  port: 2575
+  encoding: "UTF-8"
+  
+  # Message types to handle
+  message_types:
+    - "ADT"    # Admit/Discharge/Transfer
+    - "ORM"    # Order messages
+    - "ORU"    # Observation results
+    - "RDE"    # Pharmacy orders
+  
+  # Acknowledgment settings
+  ack:
+    version: "2.5.1"
+    send_mode: "immediate"  # immediate, delayed, manual
+
+# HIS Integration Settings
+his:
+  enabled: true
+  system_name: "SmartCabinet"
+  system_version: "1.0.0"
+  
+  # HIS endpoints
+  endpoints:
+    patients: "/api/patients"
+    orders: "/api/orders"
+    medications: "/api/medications"
+    providers: "/api/providers"
+  
+  # Polling intervals (in seconds)
+  polling:
+    patients: 300      # 5 minutes
+    orders: 60         # 1 minute
+    medications: 600   # 10 minutes
+  
+  # Webhook configuration
+  webhooks:
+    enabled: true
+    secret: "${WEBHOOK_SECRET}"
+    endpoints:
+      patient_update: "/webhook/patient"
+      order_create: "/webhook/order"
+      order_update: "/webhook/order/update"
+      dispense_complete: "/webhook/dispense"
+
+# Order Mapping Configuration
+mapping:
+  # Map HIS medication codes to local codes
+  medication_codes:
+    source_field: "medication_code"
+    target_field: "drug_code"
+    mapping_file: "medication_code_mapping.json"
+  
+  # Map HIS patient IDs
+  patient_ids:
+    source_field: "mrn"  # Medical Record Number
+    target_field: "patient_id"
+  
+  # Order priority mapping
+  priority:
+    "1" - "stat"        # Stat/Immediate
+    "2" - "urgent"       # Urgent
+    "3" - "normal"      # Routine
+  
+  # Controlled substance mapping
+  controlled_levels:
+    "SCHEDULE_1" - "schedule_1"
+    "SCHEDULE_2" - "schedule_2"
+    "SCHEDULE_3" - "schedule_3"
+    "SCHEDULE_4" - "schedule_4"
+    "SCHEDULE_5" - "schedule_5"
+    "NONE" - "none"
+    "CONTROLLED" - "schedule_2"  # Default
+
+# Sync Settings
+sync:
+  enabled: true
+  direction: "bidirectional"  # unidirectional, bidirectional
+  
+  # Conflict resolution
+  conflict_resolution:
+    strategy: "his_wins"  # his_wins, local_wins, manual
+    
+  # Retry settings
+  retry:
+    max_attempts: 5
+    backoff_multiplier: 2
+    initial_delay: 1
+    max_delay: 300
+
+# Error Handling
+error_handling:
+  # Queue failed messages for retry
+  queue_failed: true
+  queue_max_size: 10000
+  
+  # Alert on failures
+  alert_threshold:
+    consecutive_failures: 10
+    failure_rate_percent: 5
+
+# Logging
+logging:
+  fhir_requests: true
+  hl7_messages: true
+  patient_data: false  # Don't log sensitive data
+  log_format: "json"

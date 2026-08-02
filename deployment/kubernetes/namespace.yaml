@@ -1,0 +1,32 @@
+# Smart Cabinet Kubernetes Namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: smartcabinet
+  labels:
+    name: smartcabinet
+    environment: production
+---
+# PostgreSQL Secret
+apiVersion: v1
+kind: Secret
+metadata:
+  name: smartcabinet-secrets
+  namespace: smartcabinet
+type: Opaque
+stringData:
+  postgres-password: changeme123
+  redis-password: redis123
+  secret-key: your-super-secret-key-change-in-production
+---
+# ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smartcabinet-config
+  namespace: smartcabinet
+data:
+  environment: production
+  log-level: INFO
+  allowed-origins: "http://smartcabinet.local"
+  port: "8000"

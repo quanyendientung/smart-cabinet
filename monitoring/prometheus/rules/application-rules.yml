@@ -1,0 +1,187 @@
+# Smart Cabinet Application-Specific Alert Rules
+groups:
+  - name: smartcabinet_business
+    interval: 60s
+    rules:
+      # Dispense failures
+      - alert: HighDispenseFailureRate
+        expr: sum(rate(dispense_events_total{status="failed"}[5m])) / sum(rate(dispense_events_total[5m])) > 0.02
+        for: 5m
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: dispense
+        annotations:
+          summary: "High dispense failure rate"
+          description: "{{ $value | humanizePercentage }} of dispense operations are failing"
+
+      # Critical dispense failure
+      - alert: CriticalDispenseFailureRate
+        expr: sum(rate(dispense_events_total{status="failed"}[5m])) / sum(rate(dispense_events_total[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+          service: smartcabinet
+          component: dispense
+        annotations:
+          summary: "Critical dispense failure rate"
+          description: "{{ $value | humanizePercentage }} of dispense operations are failing"
+
+      # Sync lag
+      - alert: EdgeSyncLag
+        expr: time() - max(sync_events_timestamp) > 300
+        for: 5m
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: sync
+        annotations:
+          summary: "Edge device sync lag"
+          description: "Edge device has not synced for {{ $value | humanizeDuration }}"
+
+      # Edge offline
+      - alert: EdgeDeviceOffline
+        expr: max(last_sync_timestamp{job="smartcabinet-edge"}) by (device_id) - time() > 600
+        for: 10m
+        labels:
+          severity: critical
+          service: smartcabinet
+          component: edge
+        annotations:
+          summary: "Edge device offline"
+          description: "Edge device {{ $labels.device_id }} has been offline for over 10 minutes"
+
+      # Inventory discrepancy
+      - alert: InventoryDiscrepancy
+        expr: inventory_discrepancy_ratio > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: inventory
+        annotations:
+          summary: "Inventory discrepancy detected"
+          description: "Inventory mismatch ratio is {{ $value | humanizePercentage }}"
+
+      # Controlled substance alerts
+      - alert: ControlledSubstanceAlert
+        expr: sum(rate(controlled_dispense_events_total{status="alarmed"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+          service: smartcabinet
+          component: controlled
+        annotations:
+          summary: "Controlled substance alarm"
+          description: "Controlled substance dispense triggered alarm"
+          runbook_url: "https://docs.smartcabinet.local/runbooks/controlled-substance"
+
+      # Two-person verification pending
+      - alert: TwoPersonVerificationPending
+        expr: sum(dispense_pending_two_person_verification) > 10
+        for: 15m
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: controlled
+        annotations:
+          summary: "Pending two-person verifications"
+          description: "{{ $value }} dispense operations waiting for second verification"
+
+      # Audit log gap
+      - alert: AuditLogGap
+        expr: increase(audit_events_total[1h]) == 0
+        for: 2h
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: audit
+        annotations:
+          summary: "No audit events recorded"
+          description: "No audit events have been recorded in the last 2 hours"
+
+  - name: smartcabinet_performance
+    interval: 30s
+    rules:
+      # HIS integration latency
+      - alert: HISIntegrationSlow
+        expr: histogram_quantile(0.95, rate(his_request_duration_seconds_bucket[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: his-integration
+        annotations:
+          summary: "HIS integration slow"
+          description: "HIS integration p95 latency is {{ $value | humanizeDuration }}"
+
+      # HIS integration failures
+      - alert: HISIntegrationFailure
+        expr: sum(rate(his_requests_total{status="error"}[5m])) / sum(rate(his_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          service: his-integration
+        annotations:
+          summary: "HIS integration failures"
+          description: "{{ $value | humanizePercentage }} of HIS requests are failing"
+
+      # Order processing delay
+      - alert: OrderProcessingDelay
+        expr: histogram_quantile(0.95, rate(order_processing_duration_seconds_bucket[5m])) > 10
+        for: 10m
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: orders
+        annotations:
+          summary: "Order processing delay"
+          description: "Orders are taking over 10 seconds to process"
+
+      # FHIR resource unavailable
+      - alert: FHIRResourceUnavailable
+        expr: fhir_resource_health{status="unhealthy"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          service: his-integration
+          component: fhir
+        annotations:
+          summary: "FHIR resource unavailable"
+          description: "FHIR endpoint {{ $labels.resource }} is unhealthy"
+
+  - name: smartcabinet_capacity
+    interval: 60s
+    rules:
+      # Queue backlog
+      - alert: MessageQueueBacklog
+        expr: sum(messages_pending) by (queue) > 1000
+        for: 10m
+        labels:
+          severity: warning
+          service: smartcabinet
+          component: queue
+        annotations:
+          summary: "Message queue backlog"
+          description: "Queue {{ $labels.queue }} has {{ $value }} pending messages"
+
+      # Rate limiting active
+      - alert: RateLimitingActive
+        expr: sum(rate(requests_rejected_total[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "Rate limiting active"
+          description: "{{ $value }} requests rejected due to rate limiting per second"
+
+      # Connection pool exhaustion
+      - alert: ConnectionPoolExhaustion
+        expr: database_connections_active / database_connections_max > 0.9
+        for: 5m
+        labels:
+          severity: critical
+          service: database
+        annotations:
+          summary: "Database connection pool near exhaustion"
+          description: "Connection pool at {{ $value | humanizePercentage }} capacity"

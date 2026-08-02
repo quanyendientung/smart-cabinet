@@ -1,0 +1,22 @@
+# Test-specific dependencies for Smart Cabinet E2E tests
+# These extend the main requirements.txt with testing-specific packages
+
+# Async testing
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+pytest-cov>=4.1.0
+pytest-xdist>=3.5.0
+pytest-timeout>=2.2.0
+
+# HTTP/WebSocket clients
+httpx>=0.25.0
+websockets>=12.0
+
+# Code quality
+black>=23.0.0
+flake8>=6.1.0
+mypy>=1.7.0
+
+# Test utilities
+factory-boy>=3.3.0
+freezegun>=1.2.0
