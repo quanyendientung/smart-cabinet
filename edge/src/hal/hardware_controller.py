@@ -22,20 +22,23 @@ Usage:
 
 import logging
 from contextlib import contextmanager
-from typing import Optional
 
+from .gpio_controller import (
+    HardwareNotAvailableError,
+    MagneticLockController,
+    MockDoorController,
+)
 from .interfaces import (
     IDoorController,
-    ITemperatureSensor,
     IRfidReader,
+    ITemperatureSensor,
 )
-from .gpio_controller import MagneticLockController, MockDoorController, HardwareNotAvailableError
 from .sensors import (
-    TMP102Sensor,
-    SpiRfidReader,
-    MockTemperatureSensor,
     MockRfidReader,
+    MockTemperatureSensor,
     SensorError,
+    SpiRfidReader,
+    TMP102Sensor,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,7 +61,7 @@ class HardwareController:
         # Door lock config
         relay_pin: int = 17,
         door_sensor_pin: int = 27,
-        buzzer_pin: Optional[int] = None,
+        buzzer_pin: int | None = None,
         # Temperature sensor config
         temp_bus: int = 1,
         temp_address: int = 0x48,
@@ -78,9 +81,9 @@ class HardwareController:
         self.rfid_reset_pin = rfid_reset_pin
         
         # Hardware instances
-        self._door: Optional[IDoorController] = None
-        self._temp_sensor: Optional[ITemperatureSensor] = None
-        self._rfid_reader: Optional[IRfidReader] = None
+        self._door: IDoorController | None = None
+        self._temp_sensor: ITemperatureSensor | None = None
+        self._rfid_reader: IRfidReader | None = None
         
         self._initialized = False
     
@@ -228,7 +231,7 @@ class HardwareController:
     
     # RFID Scanning
     
-    def scan_rfid(self, timeout: int = 5) -> Optional[str]:
+    def scan_rfid(self, timeout: int = 5) -> str | None:
         """
         Scan for RFID badge.
         

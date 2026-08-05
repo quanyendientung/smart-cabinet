@@ -5,10 +5,11 @@ Manages physical camera peripherals for the edge controller.
 Provides buffer flushing for real-time latency requirements.
 """
 
-import cv2
 import logging
 import threading
-from typing import Optional, Tuple, Generator
+from collections.abc import Generator
+
+import cv2
 import numpy as np
 
 from .interfaces import IVideoSource
@@ -27,7 +28,7 @@ class USBCameraSource(IVideoSource):
     def __init__(
         self, 
         device_index: int = 0, 
-        resolution: Tuple[int, int] = (640, 480),
+        resolution: tuple[int, int] = (640, 480),
         fps: int = 30
     ):
         """
@@ -41,7 +42,7 @@ class USBCameraSource(IVideoSource):
         self.device_index = device_index
         self.resolution = resolution
         self.fps = fps
-        self._frame: Optional[np.ndarray] = None
+        self._frame: np.ndarray | None = None
         self._lock = threading.Lock()
         
         self.cap = cv2.VideoCapture(device_index)
@@ -66,7 +67,7 @@ class USBCameraSource(IVideoSource):
             f"{int(actual_width)}x{int(actual_height)} @ {fps}fps"
         )
     
-    def capture_frame(self) -> Optional[np.ndarray]:
+    def capture_frame(self) -> np.ndarray | None:
         """
         Capture a single frame with buffer purging.
         
@@ -127,12 +128,12 @@ class MockVideoSource(IVideoSource):
     Generates synthetic frames without hardware dependencies.
     """
     
-    def __init__(self, resolution: Tuple[int, int] = (640, 480)):
+    def __init__(self, resolution: tuple[int, int] = (640, 480)):
         self.resolution = resolution
         self._active = True
         self._frame_count = 0
     
-    def capture_frame(self) -> Optional[np.ndarray]:
+    def capture_frame(self) -> np.ndarray | None:
         """Generate a synthetic test frame."""
         if not self._active:
             return None

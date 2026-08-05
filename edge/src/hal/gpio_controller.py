@@ -20,7 +20,6 @@ Wiring:
 """
 
 import logging
-from typing import Optional
 
 from .interfaces import IDoorController
 
@@ -29,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 class HardwareNotAvailableError(Exception):
     """Raised when GPIO hardware is not available (e.g., not on Raspberry Pi)."""
-    pass
 
 
 class MagneticLockController(IDoorController):
@@ -50,15 +48,15 @@ class MagneticLockController(IDoorController):
         self,
         relay_pin: int = 17,
         sensor_pin: int = 27,
-        buzzer_pin: Optional[int] = None,
+        buzzer_pin: int | None = None,
     ):
         self.relay_pin = relay_pin
         self.sensor_pin = sensor_pin
         self.buzzer_pin = buzzer_pin
         
-        self._relay: Optional[object] = None
-        self._door_sensor: Optional[object] = None
-        self._buzzer: Optional[object] = None
+        self._relay: object | None = None
+        self._door_sensor: object | None = None
+        self._buzzer: object | None = None
         self._is_unlocked: bool = False
         
         self._initialize_hardware()
@@ -66,7 +64,7 @@ class MagneticLockController(IDoorController):
     def _initialize_hardware(self) -> None:
         """Initialize GPIO devices with proper configuration."""
         try:
-            from gpiozero import DigitalOutputDevice, Button, Buzzer
+            from gpiozero import Button, Buzzer, DigitalOutputDevice
             
             # Initialize lock relay (active_low for low-level trigger)
             self._relay = DigitalOutputDevice(

@@ -13,30 +13,39 @@ Main Components:
 - HardwareController: Unified hardware orchestration
 """
 
-from .interfaces import (
-    IDoorController,
-    ITemperatureSensor,
-    IRfidReader,
-    IHumiditySensor,
-    IScaleSensor,
+from .degraded_mode import (
+    OPERATION,
+    ComponentCategory,
+    ComponentHealth,
+    ComponentHealthStatus,
+    DegradedModeController,
+    Operation,
+    OperationalMode,
 )
-from .tpm_manager import TpmKeyManager, TpmError
 from .gpio_controller import (
+    HardwareNotAvailableError,
     MagneticLockController,
     MockDoorController,
-    HardwareNotAvailableError,
-)
-from .sensors import (
-    TMP102Sensor,
-    DHT22Sensor,
-    SpiRfidReader,
-    MockTemperatureSensor,
-    MockRfidReader,
-    SensorError,
-    I2CError,
-    SPIError,
 )
 from .hardware_controller import HardwareController, get_hardware_controller
+from .interfaces import (
+    IDoorController,
+    IHumiditySensor,
+    IRfidReader,
+    IScaleSensor,
+    ITemperatureSensor,
+)
+from .sensors import (
+    DHT22Sensor,
+    I2CError,
+    MockRfidReader,
+    MockTemperatureSensor,
+    SensorError,
+    SPIError,
+    SpiRfidReader,
+    TMP102Sensor,
+)
+from .tpm_manager import TpmError, TpmKeyManager
 
 __all__ = [
     # Interfaces
@@ -64,4 +73,12 @@ __all__ = [
     # Unified Controller
     "HardwareController",
     "get_hardware_controller",
+    # Degraded Mode
+    "DegradedModeController",
+    "OperationalMode",
+    "ComponentHealth",
+    "ComponentHealthStatus",
+    "ComponentCategory",
+    "Operation",
+    "OPERATION",
 ]

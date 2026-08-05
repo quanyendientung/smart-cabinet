@@ -17,14 +17,12 @@ Prerequisites:
 import logging
 import subprocess
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
 
 class TpmError(Exception):
     """Base exception for TPM operations."""
-    pass
 
 
 class TpmKeyManager:
@@ -68,7 +66,7 @@ class TpmKeyManager:
     def _run_cmd(
         self, 
         cmd: list, 
-        input_data: Optional[bytes] = None,
+        input_data: bytes | None = None,
         timeout: float = 5.0
     ) -> subprocess.CompletedProcess:
         """

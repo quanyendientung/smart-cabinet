@@ -5,17 +5,15 @@ ONNX Runtime execution for lightweight AI models on edge hardware.
 Supports MobileFaceNet (facial recognition) and drug verification models.
 """
 
-import os
 import logging
-from typing import List, Tuple, Optional, Dict, Any
+import os
 from pathlib import Path
 
 import cv2
 import numpy as np
 import onnxruntime as ort
 
-from .interfaces import IFaceRecognizer, IDrugVerifier, IVideoSource
-from .camera import USBCameraSource
+from .interfaces import IDrugVerifier, IFaceRecognizer
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +35,7 @@ class OnnxInferenceEngine:
     def __init__(
         self,
         model_path: str,
-        providers: Optional[List[str]] = None
+        providers: list[str] | None = None
     ):
         """
         Initialize ONNX inference session.
@@ -101,11 +99,11 @@ class OnnxInferenceEngine:
         """
         return self.session.run([self.output_name], {self.input_name: input_tensor})[0]
     
-    def get_input_shape(self) -> Tuple[int, ...]:
+    def get_input_shape(self) -> tuple[int, ...]:
         """Get model input dimensions."""
         return tuple(self.inputs[self.input_name])
     
-    def get_output_shape(self) -> Tuple[int, ...]:
+    def get_output_shape(self) -> tuple[int, ...]:
         """Get model output dimensions."""
         return tuple(self.outputs[self.output_name])
 
@@ -120,7 +118,7 @@ class OnnxFaceRecognizer(IFaceRecognizer):
     
     def __init__(
         self,
-        model_path: Optional[str] = None,
+        model_path: str | None = None,
         detection_threshold: float = 0.7
     ):
         """
@@ -172,7 +170,7 @@ class OnnxFaceRecognizer(IFaceRecognizer):
         
         return img
     
-    def _detect_face(self, frame: np.ndarray) -> Optional[np.ndarray]:
+    def _detect_face(self, frame: np.ndarray) -> np.ndarray | None:
         """
         Detect and crop face region from frame.
         
@@ -211,7 +209,7 @@ class OnnxFaceRecognizer(IFaceRecognizer):
         
         return face if face.size > 0 else None
     
-    def extract_biometric_vector(self, frame: np.ndarray) -> Optional[List[float]]:
+    def extract_biometric_vector(self, frame: np.ndarray) -> list[float] | None:
         """
         Extract facial feature vector from frame.
         
@@ -256,8 +254,8 @@ class OnnxFaceRecognizer(IFaceRecognizer):
     
     def compare_vectors(
         self, 
-        vector1: List[float], 
-        vector2: List[float]
+        vector1: list[float], 
+        vector2: list[float]
     ) -> float:
         """
         Compute cosine similarity between two feature vectors.
@@ -279,9 +277,9 @@ class OnnxFaceRecognizer(IFaceRecognizer):
     def verify_identity(
         self,
         frame: np.ndarray,
-        enrolled_template: List[float],
+        enrolled_template: list[float],
         threshold: float = 0.5
-    ) -> Tuple[bool, float]:
+    ) -> tuple[bool, float]:
         """
         Verify user identity by comparing captured face to enrolled template.
         
@@ -316,7 +314,7 @@ class OnnxDrugVerifier(IDrugVerifier):
     
     def __init__(
         self,
-        model_path: Optional[str] = None,
+        model_path: str | None = None,
         threshold: float = 0.85
     ):
         """
@@ -339,7 +337,7 @@ class OnnxDrugVerifier(IDrugVerifier):
         self.input_size = (224, 224)  # Standard image classification input
         
         # Drug class mapping (configurable)
-        self.class_map: Dict[int, str] = {
+        self.class_map: dict[int, str] = {
             0: "OXYCODONE5",
             1: "MORPHINE10", 
             2: "FENTANYL_PATCH",
@@ -379,7 +377,7 @@ class OnnxDrugVerifier(IDrugVerifier):
         exp_logits = np.exp(logits - np.max(logits, axis=-1, keepdims=True))
         return exp_logits / np.sum(exp_logits, axis=-1, keepdims=True)
     
-    def detect_medication(self, frame: np.ndarray) -> Tuple[Optional[str], float]:
+    def detect_medication(self, frame: np.ndarray) -> tuple[str | None, float]:
         """
         Detect and classify medication in frame.
         
@@ -418,7 +416,7 @@ class OnnxDrugVerifier(IDrugVerifier):
         self, 
         frame: np.ndarray, 
         expected_drug_id: str
-    ) -> Tuple[bool, float]:
+    ) -> tuple[bool, float]:
         """
         Verify dispensed medication matches expected drug.
         

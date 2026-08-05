@@ -14,7 +14,6 @@ Interface Contracts:
 """
 
 from abc import ABC, abstractmethod
-from typing import Optional
 
 
 class IDoorController(ABC):
@@ -28,12 +27,10 @@ class IDoorController(ABC):
     @abstractmethod
     def unlock(self) -> None:
         """Disengage the locking mechanism to allow door opening."""
-        pass
     
     @abstractmethod
     def lock(self) -> None:
         """Engage the locking mechanism to prevent door opening."""
-        pass
     
     @abstractmethod
     def is_closed(self) -> bool:
@@ -44,7 +41,6 @@ class IDoorController(ABC):
             True if the door is closed (magnet aligned with sensor),
             False if the door is open.
         """
-        pass
 
 
 class ITemperatureSensor(ABC):
@@ -68,7 +64,6 @@ class ITemperatureSensor(ABC):
         Raises:
             SensorError: If the sensor read fails.
         """
-        pass
     
     @abstractmethod
     def is_operational(self) -> bool:
@@ -78,7 +73,6 @@ class ITemperatureSensor(ABC):
         Returns:
             True if the sensor responds to health checks.
         """
-        pass
 
 
 class IRfidReader(ABC):
@@ -92,7 +86,7 @@ class IRfidReader(ABC):
     """
     
     @abstractmethod
-    def scan_uid(self, timeout: int = 5) -> Optional[str]:
+    def scan_uid(self, timeout: int = 5) -> str | None:
         """
         Scan for an RFID badge within the specified timeout.
         
@@ -103,12 +97,10 @@ class IRfidReader(ABC):
             The UID of the detected badge as a hex string,
             or None if no badge was detected.
         """
-        pass
     
     @abstractmethod
     def cancel_scan(self) -> None:
         """Cancel any pending scan operation."""
-        pass
 
 
 class IHumiditySensor(ABC):
@@ -124,7 +116,6 @@ class IHumiditySensor(ABC):
         Returns:
             Humidity as a percentage (0-100).
         """
-        pass
 
 
 class IScaleSensor(ABC):
@@ -143,7 +134,6 @@ class IScaleSensor(ABC):
         Returns:
             Weight in grams.
         """
-        pass
     
     @abstractmethod
     def calibrate(self, known_weight_grams: float) -> None:
@@ -153,4 +143,3 @@ class IScaleSensor(ABC):
         Args:
             known_weight_grams: Reference weight for calibration.
         """
-        pass

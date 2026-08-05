@@ -14,13 +14,14 @@ Features:
 import asyncio
 import json
 import logging
-import socket
+from collections.abc import Callable
 from datetime import datetime
-from typing import Dict, Any, Optional, Callable
+from typing import Any
+
 import httpx
 import websockets
-from websockets.exceptions import ConnectionClosed, ConnectionClosedError
 from pydantic import BaseModel
+from websockets.exceptions import ConnectionClosedError
 
 logger = logging.getLogger(__name__)
 
@@ -32,16 +33,16 @@ class TelemetryPayload(BaseModel):
     status: str = "OPERATIONAL"
     door_locked: bool = True
     temperature_c: float = 4.0
-    humidity_pct: Optional[float] = None
+    humidity_pct: float | None = None
     power_status: str = "AC"
-    network_strength: Optional[int] = None
-    timestamp: Optional[str] = None
+    network_strength: int | None = None
+    timestamp: str | None = None
 
 
 class CommandPayload(BaseModel):
     """Schema for backend commands received via WebSocket."""
     action: str
-    params: Optional[Dict[str, Any]] = None
+    params: dict[str, Any] | None = None
 
 
 class EdgeBackendClient:
@@ -67,7 +68,7 @@ class EdgeBackendClient:
         self.base_ws_url = base_ws_url.rstrip("/")
         self.device_id = device_id
         
-        self.jwt_token: Optional[str] = None
+        self.jwt_token: str | None = None
         self.is_authenticated: bool = False
         
         # HTTP client with connection pooling
@@ -81,13 +82,13 @@ class EdgeBackendClient:
         )
         
         # WebSocket connection state
-        self._ws_connection: Optional[websockets.WebSocketClientProtocol] = None
-        self._telemetry_task: Optional[asyncio.Task] = None
-        self._command_handlers: Dict[str, Callable] = {}
+        self._ws_connection: websockets.WebSocketClientProtocol | None = None
+        self._telemetry_task: asyncio.Task | None = None
+        self._command_handlers: dict[str, Callable] = {}
         
         # Local event queue for offline resilience
         self._event_queue: asyncio.Queue = asyncio.Queue(maxsize=local_queue_size)
-        self._queue_processor_task: Optional[asyncio.Task] = None
+        self._queue_processor_task: asyncio.Task | None = None
         
         # Heartbeat configuration
         self._heartbeat_interval: int = 30  # seconds
@@ -98,7 +99,7 @@ class EdgeBackendClient:
         self._max_retry_delay: float = 60.0
 
     @property
-    def _auth_headers(self) -> Dict[str, str]:
+    def _auth_headers(self) -> dict[str, str]:
         """Construct authorization headers with JWT token."""
         if not self.jwt_token:
             raise ValueError(
@@ -146,7 +147,7 @@ class EdgeBackendClient:
             logger.error(f"Authentication request failed: {e}")
             return False
 
-    async def post_dispense_event(self, event_payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    async def post_dispense_event(self, event_payload: dict[str, Any]) -> dict[str, Any] | None:
         """
         Transmits a validated dispensing event to the central repository.
         
@@ -181,7 +182,7 @@ class EdgeBackendClient:
         rfid_uid: str, 
         face_vector: list,
         timeout: float = 5.0
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Validates dual-factor credentials (RFID + Biometric) against the backend.
         
@@ -218,8 +219,8 @@ class EdgeBackendClient:
 
     async def update_inventory_status(
         self, 
-        inventory_data: Dict[str, Any]
-    ) -> Optional[Dict[str, Any]]:
+        inventory_data: dict[str, Any]
+    ) -> dict[str, Any] | None:
         """
         Pushes inventory state changes to the backend.
         
@@ -370,7 +371,7 @@ class EdgeBackendClient:
                 logger.debug(f"Heartbeat sent: temp={payload.temperature_c}C, door={payload.door_locked}")
                 await asyncio.sleep(self._heartbeat_interval)
                 
-            except (ConnectionClosedError, Exception) as e:
+            except (ConnectionClosedError, Exception):
                 logger.info("Heartbeat emitter: connection closed")
                 break
             except Exception as e:
@@ -412,7 +413,7 @@ class EdgeBackendClient:
             except json.JSONDecodeError:
                 logger.error("Received malformed telemetry payload")
 
-    async def _queue_event(self, event_type: str, event_data: Dict[str, Any]) -> None:
+    async def _queue_event(self, event_type: str, event_data: dict[str, Any]) -> None:
         """
         Adds an event to the local queue for later retry.
         
@@ -464,7 +465,7 @@ class EdgeBackendClient:
                     if event["attempts"] < 3:
                         await self._queue_event(event["type"], event["data"])
 
-    async def send_telemetry(self, telemetry_data: Dict[str, Any]) -> bool:
+    async def send_telemetry(self, telemetry_data: dict[str, Any]) -> bool:
         """
         Sends telemetry data through the WebSocket connection.
         

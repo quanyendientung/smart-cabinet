@@ -33,26 +33,22 @@ MFRC522 RFID Reader (SPI):
 
 import logging
 import time
-from typing import Optional
 
-from .interfaces import ITemperatureSensor, IRfidReader
+from .interfaces import IRfidReader, ITemperatureSensor
 
 logger = logging.getLogger(__name__)
 
 
 class SensorError(Exception):
     """Base exception for sensor operations."""
-    pass
 
 
 class I2CError(SensorError):
     """Raised when I2C communication fails."""
-    pass
 
 
 class SPIError(SensorError):
     """Raised when SPI communication fails."""
-    pass
 
 
 class TMP102Sensor(ITemperatureSensor):
@@ -73,7 +69,7 @@ class TMP102Sensor(ITemperatureSensor):
         self.bus_number = bus_number
         self.address = address
         self._bus = None
-        self._last_reading: Optional[float] = None
+        self._last_reading: float | None = None
         self._error_count = 0
         
     def read_celsius(self) -> float:
@@ -138,7 +134,7 @@ class TMP102Sensor(ITemperatureSensor):
             return False
     
     @property
-    def last_reading(self) -> Optional[float]:
+    def last_reading(self) -> float | None:
         """Get the last successful temperature reading."""
         return self._last_reading
     
@@ -162,7 +158,7 @@ class DHT22Sensor(ITemperatureSensor):
     
     def __init__(self, pin: int = 4):
         self.pin = pin
-        self._last_reading: Optional[float] = None
+        self._last_reading: float | None = None
         self._error_count = 0
         
     def read_celsius(self) -> float:
@@ -239,7 +235,7 @@ class SpiRfidReader(IRfidReader):
         except Exception as e:
             raise SPIError(f"Failed to initialize MFRC522: {e}")
     
-    def scan_uid(self, timeout: int = 5) -> Optional[str]:
+    def scan_uid(self, timeout: int = 5) -> str | None:
         """
         Scan for an RFID badge within the specified timeout.
         
@@ -282,7 +278,7 @@ class SpiRfidReader(IRfidReader):
         self._scanning = False
         logger.debug("RFID scan cancelled")
     
-    def read_block(self, block_num: int = 4) -> Optional[bytes]:
+    def read_block(self, block_num: int = 4) -> bytes | None:
         """
         Read a data block from the currently detected tag.
         
@@ -345,12 +341,12 @@ class MockRfidReader(IRfidReader):
     for deterministic test scenarios.
     """
     
-    def __init__(self, mock_uids: Optional[list[str]] = None):
+    def __init__(self, mock_uids: list[str] | None = None):
         self._mock_uids = mock_uids or []
         self._uid_queue: list[str] = []
         self._scan_count = 0
         
-    def scan_uid(self, timeout: int = 5) -> Optional[str]:
+    def scan_uid(self, timeout: int = 5) -> str | None:
         """Return next UID from queue or mock list."""
         self._scan_count += 1
         
@@ -364,7 +360,6 @@ class MockRfidReader(IRfidReader):
     
     def cancel_scan(self) -> None:
         """No-op for mock."""
-        pass
     
     def queue_uid(self, uid: str) -> None:
         """Add a UID to the scan queue for next scan."""

@@ -24,25 +24,27 @@ import signal
 import sys
 import time
 import uuid
-from typing import Optional, List, Dict, Any
+from typing import Any
 
+from src.ai import (
+    MockVideoSource,
+    OnnxDrugVerifier,
+    OnnxFaceRecognizer,
+    USBCameraSource,
+)
 from src.backend_client import EdgeBackendClient
 from src.hal import (
-    TpmKeyManager,
-    TpmError,
     MagneticLockController,
-    TMP102Sensor,
-    SpiRfidReader,
     MockDoorController,
     MockRfidReader,
     MockTemperatureSensor,
-    get_hardware_controller,
+    SpiRfidReader,
+    TMP102Sensor,
+    TpmError,
+    TpmKeyManager,
 )
-from src.ai import (
-    USBCameraSource,
-    OnnxFaceRecognizer,
-    OnnxDrugVerifier,
-    MockVideoSource,
+from src.hal.degraded_mode import (
+    DegradedModeController,
 )
 
 # Configure logging
@@ -94,14 +96,14 @@ class DispenseSequenceState:
         self.timeout: float = 0.0
         
         # Authentication state
-        self.primary_user_rfid: Optional[str] = None
-        self.primary_user_id: Optional[str] = None
-        self.secondary_user_rfid: Optional[str] = None
-        self.secondary_user_id: Optional[str] = None
+        self.primary_user_rfid: str | None = None
+        self.primary_user_id: str | None = None
+        self.secondary_user_rfid: str | None = None
+        self.secondary_user_id: str | None = None
         
         # Dispense context
-        self.expected_drug_id: Optional[str] = None
-        self.active_order_id: Optional[str] = None
+        self.expected_drug_id: str | None = None
+        self.active_order_id: str | None = None
         self.dispense_quantity: int = 1
         
         # Verification result
@@ -166,9 +168,9 @@ class DispenseSequenceState:
     def start_drug_verification(
         self, 
         expected_drug_id: str,
-        order_id: Optional[str] = None,
+        order_id: str | None = None,
         quantity: int = 1,
-        current_time: Optional[float] = None
+        current_time: float | None = None
     ) -> "DispenseSequenceState":
         """Transition to drug verification state."""
         self.expected_drug_id = expected_drug_id
@@ -197,7 +199,7 @@ class DispenseSequenceState:
         
         return self
     
-    def get_dispense_payload(self, device_id: str) -> Dict[str, Any]:
+    def get_dispense_payload(self, device_id: str) -> dict[str, Any]:
         """Generate dispense event payload for backend."""
         return {
             "event_id": f"disp-{uuid.uuid4().hex[:12]}",
@@ -231,8 +233,8 @@ class TwoPersonRuleStateMachine:
         self.state = self.IDLE
         self.auth_timeout_seconds = auth_timeout_seconds
         self.auth_timeout: float = 0.0
-        self.primary_user_rfid: Optional[str] = None
-        self.primary_user_id: Optional[str] = None
+        self.primary_user_rfid: str | None = None
+        self.primary_user_id: str | None = None
         self.authenticated_users: set = set()
     
     def reset(self) -> None:
@@ -308,7 +310,7 @@ class TwoPersonRuleStateMachine:
 async def capture_and_extract_face(
     camera, 
     recognizer: OnnxFaceRecognizer
-) -> Optional[List[float]]:
+) -> list[float] | None:
     """
     Offloads synchronous camera I/O and biometric extraction to a worker thread.
     
@@ -559,8 +561,8 @@ class EdgeController:
         self.use_tpm = use_tpm
         self.use_ai = use_ai
         
-        self.client: Optional[EdgeBackendClient] = None
-        self.tpm: Optional[TpmKeyManager] = None
+        self.client: EdgeBackendClient | None = None
+        self.tpm: TpmKeyManager | None = None
         self.door_controller = None
         self.temp_sensor = None
         self.rfid_reader = None
@@ -568,9 +570,10 @@ class EdgeController:
         self.face_recognizer = None
         self.drug_verifier = None
         self.two_person_fsm = TwoPersonRuleStateMachine()
-        
+        self.degraded_mode = DegradedModeController()
+
         self._is_initialized = False
-        self._device_secret: Optional[str] = None
+        self._device_secret: str | None = None
         self._tasks: list = []
     
     async def initialize(self) -> bool:
@@ -621,23 +624,30 @@ class EdgeController:
         try:
             try:
                 self.door_controller = MagneticLockController(relay_pin=17, sensor_pin=27)
-            except Exception:
-                logger.warning("Physical door controller unavailable, using mock")
+                self.degraded_mode.record_success("door_lock")
+            except Exception as e:
+                logger.warning(f"Physical door controller unavailable: {e}, using mock")
                 self.door_controller = MockDoorController()
-            
+                self.degraded_mode.mark_component_offline("door_lock")
+
             try:
                 self.temp_sensor = TMP102Sensor()
-            except Exception:
-                logger.warning("Temperature sensor unavailable, using mock")
+                self.degraded_mode.record_success("temperature_sensor")
+            except Exception as e:
+                logger.warning(f"Temperature sensor unavailable: {e}, using mock")
                 self.temp_sensor = MockTemperatureSensor()
-            
+                self.degraded_mode.mark_component_offline("temperature_sensor")
+
             try:
                 self.rfid_reader = SpiRfidReader()
-            except Exception:
-                logger.warning("RFID reader unavailable, using mock")
+                self.degraded_mode.record_success("rfid_reader")
+            except Exception as e:
+                logger.warning(f"RFID reader unavailable: {e}, using mock")
                 self.rfid_reader = MockRfidReader()
-            
+                self.degraded_mode.mark_component_offline("rfid_reader")
+
             logger.info("HAL initialized successfully")
+            logger.info(f"Degraded mode: {self.degraded_mode.mode.value.upper()}")
             return True
             
         except Exception as e:
@@ -650,21 +660,25 @@ class EdgeController:
             # Camera
             try:
                 self.camera = USBCameraSource(device_index=0)
-            except Exception:
-                logger.warning("USB camera unavailable, using mock video source")
+                self.degraded_mode.record_success("biometric_camera")
+            except Exception as e:
+                logger.warning(f"USB camera unavailable: {e}, using mock")
                 self.camera = MockVideoSource()
-            
+                self.degraded_mode.mark_component_offline("biometric_camera")
+
             # Face recognizer
             try:
                 model_path = os.environ.get(
-                    "FACE_MODEL_PATH", 
+                    "FACE_MODEL_PATH",
                     "/opt/smart_cabinet/models/mobilefacenet.onnx"
                 )
                 self.face_recognizer = OnnxFaceRecognizer(model_path=model_path)
+                self.degraded_mode.record_success("biometric_camera")
             except Exception:
                 logger.warning("Face recognizer model load failed, using mock")
                 self.face_recognizer = OnnxFaceRecognizer(model_path="nonexistent.onnx")
-            
+                self.degraded_mode.mark_component_offline("biometric_camera")
+
             # Drug verifier (EfficientNetV2/ONNX)
             try:
                 drug_model_path = os.environ.get(
@@ -675,7 +689,8 @@ class EdgeController:
             except Exception as e:
                 logger.warning(f"Drug verifier model load failed: {e}")
                 self.drug_verifier = None
-            
+                self.degraded_mode.mark_component_offline("biometric_camera")
+
             logger.info("AI pipelines initialized successfully")
             return True
             
@@ -796,8 +811,10 @@ class EdgeController:
                         "door_locked": self.door_controller.is_locked(),
                         "temperature_c": self.temp_sensor.read_temperature(),
                     }
+                    # Merge in degraded mode telemetry
+                    telemetry.update(self.degraded_mode.get_telemetry_payload())
                     await self.client.send_telemetry(telemetry)
-                
+
                 await asyncio.sleep(30)
                 
             except asyncio.CancelledError:
@@ -833,7 +850,7 @@ class EdgeController:
 # Entry Point
 # ============================================================================
 
-_controller: Optional[EdgeController] = None
+_controller: EdgeController | None = None
 
 
 async def main() -> None:
