@@ -315,6 +315,7 @@ class MockTemperatureSensor(ITemperatureSensor):
     def __init__(self, base_temp: float = 4.0):
         self._base_temp = base_temp
         self._read_count = 0
+        self._last_reading: float | None = None
         
     def read_celsius(self) -> float:
         """Return a simulated temperature."""
@@ -322,11 +323,18 @@ class MockTemperatureSensor(ITemperatureSensor):
         self._read_count += 1
         # Add small random variance
         variance = random.uniform(-0.5, 0.5)
-        return round(self._base_temp + variance, 2)
+        reading = round(self._base_temp + variance, 2)
+        self._last_reading = reading
+        return reading
     
     def is_operational(self) -> bool:
         """Always returns True for mock."""
         return True
+    
+    @property
+    def last_reading(self) -> float | None:
+        """Return the most recent simulated reading (mirrors TMP102Sensor)."""
+        return self._last_reading
     
     @property
     def read_count(self) -> int:

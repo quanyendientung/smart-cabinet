@@ -210,6 +210,7 @@ class MockDoorController(IDoorController):
         self._door_closed = True
         self._unlock_count = 0
         self._lock_count = 0
+        self._closed = True
         
         logger.info("MockDoorController initialized (no hardware)")
     
@@ -226,6 +227,9 @@ class MockDoorController(IDoorController):
     def is_closed(self) -> bool:
         return self._door_closed
     
+    def is_locked(self) -> bool:
+        return not self._is_unlocked
+    
     def set_door_state(self, closed: bool) -> None:
         """Set simulated door state for testing."""
         self._door_closed = closed
@@ -237,3 +241,7 @@ class MockDoorController(IDoorController):
     @property
     def lock_count(self) -> int:
         return self._lock_count
+    
+    def close(self) -> None:
+        """Release mock resources (no-op)."""
+        logger.info("MockDoorController: Releasing mock resources")

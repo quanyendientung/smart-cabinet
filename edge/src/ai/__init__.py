@@ -5,7 +5,7 @@ Computer vision and inference pipelines for the Smart Cabinet edge controller.
 Utilizes ONNX Runtime for hardware-accelerated AI inference.
 """
 
-from .camera import USBCameraSource
+from .camera import MockVideoSource, USBCameraSource
 from .interfaces import IDrugVerifier, IFaceRecognizer, IVideoSource
 from .inventory_verifier import (
     InventoryDiscrepancy,
@@ -22,6 +22,7 @@ __all__ = [
     "InventoryDiscrepancy",
     "InventoryVerificationPipeline",
     "InventoryVerificationResult",
+    "MockVideoSource",
     "OnnxDrugVerifier",
     "OnnxFaceRecognizer",
     "PillDetector",
