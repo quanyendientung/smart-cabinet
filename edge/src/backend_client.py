@@ -15,7 +15,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -82,7 +82,7 @@ class EdgeBackendClient:
         )
         
         # WebSocket connection state
-        self._ws_connection: websockets.WebSocketClientProtocol | None = None
+        self._ws_connection: websockets.ClientConnection | None = None
         self._telemetry_task: asyncio.Task | None = None
         self._command_handlers: dict[str, Callable] = {}
         
@@ -341,7 +341,7 @@ class EdgeBackendClient:
                 self._retry_delay = min(self._retry_delay * 2, self._max_retry_delay)
                 self._retry_delay += asyncio.get_event_loop().time() % 1  # Add jitter
 
-    async def _heartbeat_emitter(self, ws: websockets.WebSocketClientProtocol) -> None:
+    async def _heartbeat_emitter(self, ws: websockets.ClientConnection) -> None:
         """
         Periodically transmits hardware state telemetry to the backend.
         
@@ -364,7 +364,7 @@ class EdgeBackendClient:
                     humidity_pct=45.0,  # TODO: Read from humidity sensor
                     power_status="AC",  # TODO: Read from power monitoring
                     network_strength=-45,  # TODO: Read from network interface
-                    timestamp=datetime.utcnow().isoformat()
+                    timestamp=datetime.now(timezone.utc).isoformat()
                 )
                 
                 await ws.send(payload.model_dump_json())
@@ -378,7 +378,7 @@ class EdgeBackendClient:
                 logger.error(f"Heartbeat emitter error: {e}")
                 break
 
-    async def _command_listener(self, ws: websockets.WebSocketClientProtocol) -> None:
+    async def _command_listener(self, ws: websockets.ClientConnection) -> None:
         """
         Asynchronously ingests commands from the central backend.
         
@@ -424,7 +424,7 @@ class EdgeBackendClient:
         queue_item = {
             "type": event_type,
             "data": event_data,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "attempts": 0
         }
         
@@ -484,7 +484,7 @@ class EdgeBackendClient:
                 "type": "telemetry",
                 "device_id": self.device_id,
                 "data": telemetry_data,
-                "timestamp": datetime.utcnow().isoformat()
+                "timestamp": datetime.now(timezone.utc).isoformat()
             }
             await self._ws_connection.send(json.dumps(payload))
             return True
