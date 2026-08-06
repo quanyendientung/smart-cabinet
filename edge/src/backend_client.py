@@ -77,7 +77,7 @@ class EdgeBackendClient:
             timeout=httpx.Timeout(
                 timeout=10.0,
                 connect=5.0,
-                pool=httpx.PoolLimits(max_keepalive_connections=20, max_connections=100)
+                pool=httpx.Limits(max_keepalive_connections=20, max_connections=100)
             )
         )
         
