@@ -63,11 +63,12 @@ class Inventory(Base):
             return "low"
         return "normal"
 
-    def is_expiring_soon(self, days: int = 90) -> bool:
-        """Check if medication is expiring within specified days."""
+    @property
+    def is_expiring_soon(self) -> bool:
+        """Check if medication is expiring within 90 days."""
         if not self.expiration_date:
             return False
-        return (self.expiration_date - date.today()).days <= days
+        return (self.expiration_date - date.today()).days <= 90
 
     @property
     def days_until_expiry(self) -> int | None:

@@ -5,9 +5,10 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import verify_password, create_access_token, create_refresh_token, decode_token
+from app.core.security import verify_password, create_access_token, create_refresh_token, decode_token, get_current_user_id
 from app.models.user import User
 from app.schemas.auth import Token, LoginRequest, RefreshTokenRequest
+from app.schemas.user import UserResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -138,6 +139,25 @@ async def device_login(
         token_type="bearer",
         expires_in=3600  # Devices get longer-lived tokens
     )
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(
+    db: Session = Depends(get_db),
+    current_user_id: str = Depends(get_current_user_id),
+) -> UserResponse:
+    """Return the current authenticated user's profile.
+
+    Useful for clients to validate a stored token and refresh their
+    cached user info without a separate login round-trip.
+    """
+    user = db.query(User).filter(User.id == current_user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token references a user that no longer exists",
+        )
+    return user
 
 
 @router.post("/verify-nurse")

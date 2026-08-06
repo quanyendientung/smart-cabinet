@@ -94,10 +94,10 @@ class TestOrderDispense:
         # Dispense
         response = client.patch(
             f"/api/v1/orders/{order_id}/dispense",
-            json={"quantity": 2},
+            params={"quantity": 2},
             headers=auth_headers,
         )
-        
+
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ok"
