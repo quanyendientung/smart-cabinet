@@ -23,7 +23,7 @@ async def upload_audit_event(
     """Upload a single audit event from a device."""
     audit_log = AuditLog(
         id=str(uuid.uuid4()),
-        event_id=event.event_id or str(uuid.uuid4()),
+        event_id=str(uuid.uuid4()),
         user_id=event.user_id,
         device_id=event.device_id,
         event_type=event.event_type,
@@ -51,7 +51,7 @@ async def upload_audit_events_batch(
     for event in batch.events:
         audit_log = AuditLog(
             id=str(uuid.uuid4()),
-            event_id=event.event_id or str(uuid.uuid4()),
+            event_id=str(uuid.uuid4()),
             user_id=event.user_id,
             device_id=event.device_id,
             event_type=event.event_type,

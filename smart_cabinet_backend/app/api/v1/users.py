@@ -98,12 +98,25 @@ async def create_user(
     db: Session = Depends(get_db),
     current_user_id: str = Depends(get_current_user_id)
 ):
-    """Create a new user."""
+    """Create a new user. Restricted to administrators."""
+    caller = db.query(User).filter(User.id == current_user_id).first()
+    if caller is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Caller not found",
+        )
+    caller_role = caller.role.value if hasattr(caller.role, "value") else caller.role
+    if caller_role != UserRole.ADMINISTRATOR.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only administrators can create users",
+        )
+
     # Check for duplicate username
     existing = db.query(User).filter(User.username == user_data.username).first()
     if existing:
         raise HTTPException(status_code=400, detail="Username already exists")
-    
+
     # Check for duplicate employee code
     existing = db.query(User).filter(User.employee_code == user_data.employee_code).first()
     if existing:

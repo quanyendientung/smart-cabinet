@@ -56,13 +56,13 @@ async def register_device(
 async def get_device_status(
     device_id: str,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id)
 ):
-    """Get device status."""
+    """Get device status. Public — used by dashboards and monitors to
+    surface reachability before a clinician logs in."""
     device = db.query(Device).filter(Device.id == device_id).first()
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
-    
+
     return {
         "deviceId": device.id,
         "deviceName": device.device_name,

@@ -116,7 +116,7 @@ class TestDispensingWorkflow:
         # Step 3: Record partial dispense in order
         update_response = client.patch(
             f"/api/v1/orders/{order_id}/dispense",
-            json={"quantity": 2},
+            params={"quantity": 2},
             headers=auth_headers,
         )
         assert update_response.status_code == 200
