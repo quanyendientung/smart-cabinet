@@ -23,7 +23,9 @@ router = APIRouter(prefix="/patients", tags=["Patients"])
 # HIS Sync Endpoint (FHIR R4)
 # ============================================================================
 
-from app.core.config import settings
+from app.core.config import get_settings
+
+settings = get_settings()
 
 
 def get_fhir_sync_service():
