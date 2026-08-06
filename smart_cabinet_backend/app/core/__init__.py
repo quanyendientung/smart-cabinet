@@ -10,6 +10,8 @@ from app.core.security import (
     decode_token,
     get_current_user_id,
     verify_role,
+    require_admin,
+    assert_last_admin_preserved,
 )
 
 __all__ = [
@@ -26,4 +28,6 @@ __all__ = [
     "decode_token",
     "get_current_user_id",
     "verify_role",
+    "require_admin",
+    "assert_last_admin_preserved",
 ]

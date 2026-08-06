@@ -141,13 +141,101 @@ class TestUserUpdate:
 
 class TestUserSync:
     """Tests for GET /api/v1/users/sync"""
-    
+
     def test_sync_users_success(self, client, auth_headers, test_user, pharmacist_user):
         """Test syncing users."""
         response = client.get("/api/v1/users/sync", headers=auth_headers)
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "users" in data
         assert "lastSyncTime" in data
         assert len(data["users"]) >= 2
+
+    def test_sync_users_invalid_since(self, client, auth_headers):
+        """Malformed 'since' timestamp is 400, not 500."""
+        response = client.get(
+            "/api/v1/users/sync?since=not-a-date",
+            headers=auth_headers,
+        )
+        assert response.status_code == 400
+        assert "since" in response.json()["detail"]
+
+
+class TestLastAdminGuard:
+    """Guard that refuses to leave zero active administrators."""
+
+    def test_delete_user_blocks_last_admin(self, client, admin_auth_headers, admin_user):
+        """Only admin tries to soft-delete themselves -> 409."""
+        response = client.delete(
+            f"/api/v1/users/{admin_user.id}",
+            headers=admin_auth_headers,
+        )
+        assert response.status_code == 409
+        assert "zero active administrators" in response.json()["detail"]
+
+    def test_update_user_blocks_self_demote(self, client, admin_auth_headers, admin_user):
+        """Only admin PATCHes their own role down -> 409."""
+        response = client.patch(
+            f"/api/v1/users/{admin_user.id}",
+            json={"role": "nurse"},
+            headers=admin_auth_headers,
+        )
+        assert response.status_code == 409
+        assert "zero active administrators" in response.json()["detail"]
+
+    def test_update_user_blocks_self_suspend(self, client, admin_auth_headers, admin_user):
+        """Only admin PATCHes their own status to suspended -> 409."""
+        response = client.patch(
+            f"/api/v1/users/{admin_user.id}",
+            json={"status": "suspended"},
+            headers=admin_auth_headers,
+        )
+        assert response.status_code == 409
+
+    def test_delete_user_allowed_when_other_admin_exists(
+        self, client, db, admin_auth_headers, admin_user
+    ):
+        """With a second admin present, deleting the first admin succeeds."""
+        from app.core.security import get_password_hash
+        from app.models.user import User, UserRole, EntityStatus
+
+        second = User(
+            id="admin-user-002",
+            employee_code="ADMIN002",
+            username="admin2",
+            email="admin2@example.com",
+            hashed_password=get_password_hash("admin123"),
+            full_name="Second Admin",
+            role=UserRole.ADMINISTRATOR,
+            department="IT",
+            status=EntityStatus.ACTIVE,
+        )
+        db.add(second)
+        db.commit()
+
+        response = client.delete(
+            f"/api/v1/users/{admin_user.id}",
+            headers=admin_auth_headers,
+        )
+        assert response.status_code == 204
+
+
+class TestUserCreateInvalidRole:
+    """Locks in the role-validation behavior added in commit 4432341."""
+
+    def test_create_user_rejects_unknown_role(self, client, admin_auth_headers):
+        """role='superuser' is rejected with 400, not silently coerced to NURSE."""
+        response = client.post(
+            "/api/v1/users/",
+            json={
+                "employee_code": "NEW002",
+                "username": "newuser2",
+                "password": "password123",
+                "full_name": "New User Two",
+                "role": "superuser",
+            },
+            headers=admin_auth_headers,
+        )
+        assert response.status_code == 400
+        assert "Invalid role" in response.json()["detail"]

@@ -1,14 +1,17 @@
 """Security utilities for authentication and authorization."""
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.database import get_db
+from app.models.user import User, UserRole, EntityStatus
 
 settings = get_settings()
 
@@ -75,6 +78,90 @@ def verify_role(token: str, required_roles: list[str]) -> bool:
     payload = decode_token(token)
     if payload is None:
         return False
-    
+
     token_roles = payload.get("roles", [])
     return any(role in token_roles for role in required_roles)
+
+
+async def require_admin(
+    db: Session = Depends(get_db),
+    current_user_id: str = Depends(get_current_user_id),
+) -> User:
+    """Resolve the caller and assert they are an ACTIVE administrator.
+
+    Returns the caller row on success. Raises:
+      * 401 if the JWT is valid but no user row matches, or the matched
+        row has been soft-deleted (a deleted caller is functionally
+        "no caller" - treat it the same way).
+      * 403 if the caller exists and is active but their role is not
+        ADMINISTRATOR.
+    """
+    caller = db.query(User).filter(User.id == current_user_id).first()
+    if caller is None or caller.status == EntityStatus.DELETED:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Caller not found",
+        )
+    caller_role = caller.role.value if isinstance(caller.role, UserRole) else caller.role
+    if caller_role != UserRole.ADMINISTRATOR.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator role required",
+        )
+    return caller
+
+
+def assert_last_admin_preserved(
+    db: Session,
+    *,
+    acting_user_id: str,
+    target_user_id: str,
+    new_role: Optional[UserRole] = None,
+    new_status: Optional[EntityStatus] = None,
+) -> None:
+    """Refuse changes that would leave zero ACTIVE administrators.
+
+    Computes the post-change state for the target user (using the
+    supplied new_role / new_status if provided, else the current value)
+    and rejects with 409 if the change would demote or disable the only
+    remaining active admin.
+
+    A no-op (target row missing, or change does not touch admin status)
+    is allowed.
+    """
+    target = db.query(User).filter(User.id == target_user_id).first()
+    if target is None:
+        return
+
+    effective_role = new_role if new_role is not None else target.role
+    effective_status = new_status if new_status is not None else target.status
+
+    # If the post-change state still has the target as an active admin,
+    # the invariant is preserved by definition.
+    if (
+        effective_role == UserRole.ADMINISTRATOR
+        and effective_status == EntityStatus.ACTIVE
+    ):
+        return
+
+    # If the target isn't currently an active admin, removing them
+    # doesn't reduce the active-admin count below its current level.
+    if target.role != UserRole.ADMINISTRATOR or target.status != EntityStatus.ACTIVE:
+        return
+
+    # Target IS an active admin that the change would demote/disable.
+    # Count other active admins.
+    other_active = (
+        db.query(User)
+        .filter(
+            User.id != target_user_id,
+            User.role == UserRole.ADMINISTRATOR,
+            User.status == EntityStatus.ACTIVE,
+        )
+        .count()
+    )
+    if other_active == 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Refusing to apply change: would leave zero active administrators.",
+        )

@@ -8,10 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import get_current_user_id
+from app.core.security import (
+    get_current_user_id,
+    get_password_hash,
+    require_admin,
+    assert_last_admin_preserved,
+)
 from app.models.user import User, UserRole, EntityStatus
 from app.schemas.user import UserCreate, UserUpdate, UserResponse
-from app.core.security import get_password_hash
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -50,11 +54,17 @@ async def sync_users(
     query = db.query(User).filter(User.status != EntityStatus.DELETED)
 
     if since:
-        since_dt = datetime.fromisoformat(since.replace('Z', '+00:00'))
+        try:
+            since_dt = datetime.fromisoformat(since.replace('Z', '+00:00'))
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid 'since' timestamp: {since!r}",
+            )
         query = query.filter(User.updated_at >= since_dt)
-    
+
     users = query.all()
-    
+
     return {
         "users": [
             {
@@ -62,12 +72,12 @@ async def sync_users(
                 "employeeId": u.employee_code,
                 "username": u.username,
                 "fullName": u.full_name,
-                "role": u.role.value if hasattr(u.role, 'value') else u.role,
+                "role": u.role.value,
                 "department": u.department,
                 "email": u.email,
                 "phone": u.phone,
                 "controlledLevels": u.controlled_levels or [],
-                "status": u.status.value if hasattr(u.status, 'value') else u.status,
+                "status": u.status.value,
                 "isTwoPersonRequired": u.is_two_person_required,
                 "createdAt": u.created_at.isoformat() if u.created_at else None,
                 "updatedAt": u.updated_at.isoformat() if u.updated_at else None,
@@ -96,22 +106,9 @@ async def get_user(
 async def create_user(
     user_data: UserCreate,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id)
+    _admin: User = Depends(require_admin),
 ):
     """Create a new user. Restricted to administrators."""
-    caller = db.query(User).filter(User.id == current_user_id).first()
-    if caller is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Caller not found",
-        )
-    caller_role = caller.role.value if hasattr(caller.role, "value") else caller.role
-    if caller_role != UserRole.ADMINISTRATOR.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only administrators can create users",
-        )
-
     if user_data.role not in [e.value for e in UserRole]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -144,11 +141,11 @@ async def create_user(
         rfid_uid=user_data.rfid_uid,
         status=EntityStatus.ACTIVE,
     )
-    
+
     db.add(user)
     db.commit()
     db.refresh(user)
-    
+
     return user
 
 
@@ -157,22 +154,10 @@ async def update_user(
     user_id: str,
     user_data: UserUpdate,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id)
+    current_user_id: str = Depends(get_current_user_id),
+    _admin: User = Depends(require_admin),
 ):
     """Update an existing user. Restricted to administrators."""
-    caller = db.query(User).filter(User.id == current_user_id).first()
-    if caller is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Caller not found",
-        )
-    caller_role = caller.role.value if hasattr(caller.role, "value") else caller.role
-    if caller_role != UserRole.ADMINISTRATOR.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only administrators can update users",
-        )
-
     user = db.query(User).filter(User.id == user_id).first()
     if not user or user.status == EntityStatus.DELETED:
         raise HTTPException(status_code=404, detail="User not found")
@@ -192,6 +177,17 @@ async def update_user(
                 detail=f"Invalid status: {update_data['status']}",
             )
         update_data["status"] = EntityStatus(update_data["status"])
+
+    # Guard: refuse changes that would leave zero active administrators.
+    # Runs after enum validation, before mutation.
+    assert_last_admin_preserved(
+        db,
+        acting_user_id=current_user_id,
+        target_user_id=user_id,
+        new_role=update_data.get("role"),
+        new_status=update_data.get("status"),
+    )
+
     for field, value in update_data.items():
         setattr(user, field, value)
 
@@ -207,25 +203,21 @@ async def update_user(
 async def delete_user(
     user_id: str,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id)
+    current_user_id: str = Depends(get_current_user_id),
+    _admin: User = Depends(require_admin),
 ):
     """Soft delete a user. Restricted to administrators."""
-    caller = db.query(User).filter(User.id == current_user_id).first()
-    if caller is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Caller not found",
-        )
-    caller_role = caller.role.value if hasattr(caller.role, "value") else caller.role
-    if caller_role != UserRole.ADMINISTRATOR.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only administrators can delete users",
-        )
-
     user = db.query(User).filter(User.id == user_id).first()
     if not user or user.status == EntityStatus.DELETED:
         raise HTTPException(status_code=404, detail="User not found")
+
+    # Guard: refuse to soft-delete the last active administrator.
+    assert_last_admin_preserved(
+        db,
+        acting_user_id=current_user_id,
+        target_user_id=user_id,
+        new_status=EntityStatus.DELETED,
+    )
 
     user.status = EntityStatus.DELETED
     user.updated_at = datetime.utcnow()
