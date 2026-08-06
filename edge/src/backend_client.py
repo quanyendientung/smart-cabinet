@@ -162,7 +162,7 @@ class EdgeBackendClient:
         """
         try:
             response = await self._http_client.post(
-                "/api/v1/dispense/events",
+                "/api/v1/dispense-events/upload",
                 json=event_payload,
                 headers=self._auth_headers
             )
@@ -218,27 +218,40 @@ class EdgeBackendClient:
             return {"verified": False, "error": str(e)}
 
     async def update_inventory_status(
-        self, 
+        self,
         inventory_data: dict[str, Any]
     ) -> dict[str, Any] | None:
         """
         Pushes inventory state changes to the backend.
-        
+
+        The backend's update endpoint is mounted at PUT /api/v1/inventory/{id}
+        with `inventory_id` as a path parameter (not a body field). We pop
+        it from the input dict and pass the rest through to the body; any
+        keys not declared on the backend's InventoryUpdate schema are
+        silently ignored by Pydantic v2.
+
         Args:
             inventory_data: Current inventory levels and status
-            
+
         Returns:
             Server acknowledgment or None on failure
         """
+        inventory_id = inventory_data.get("inventory_id")
+        if not inventory_id:
+            logger.warning("update_inventory_status called without inventory_id")
+            return None
+
+        body = {k: v for k, v in inventory_data.items() if k != "inventory_id"}
+
         try:
             response = await self._http_client.put(
-                f"/api/v1/inventory/{inventory_data.get('inventory_id')}/status",
-                json=inventory_data,
+                f"/api/v1/inventory/{inventory_id}",
+                json=body,
                 headers=self._auth_headers
             )
             response.raise_for_status()
             return response.json()
-            
+
         except httpx.HTTPError as e:
             logger.warning(f"Failed to update inventory status: {e}")
             return None

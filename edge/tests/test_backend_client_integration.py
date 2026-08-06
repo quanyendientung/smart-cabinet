@@ -189,7 +189,7 @@ class TestDispenseEventPosting:
 
         assert result == {"id": "evt-1", "status": "recorded"}
         method, path, body, headers = fake_http.calls[0]
-        assert path == "/api/v1/dispense/events"
+        assert path == "/api/v1/dispense-events/upload"
         assert body["event_id"] == "disp-1"
         assert headers["Authorization"] == "Bearer tok"
 
@@ -266,7 +266,10 @@ class TestInventoryUpdate:
 
         method, path, body, _ = fake_http.calls[0]
         assert method == "PUT"
-        assert path == "/api/v1/inventory/INV-1/status"
+        assert path == "/api/v1/inventory/INV-1"
+        # inventory_id moves from body to path; other fields pass through.
+        assert "inventory_id" not in body
+        assert body["level"] == 42
 
     @pytest.mark.asyncio
     async def test_inventory_update_failure_returns_none(self, client, fake_http):
