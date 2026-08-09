@@ -60,11 +60,29 @@ class PatientSearchResponse(BaseModel):
 
 
 class PatientBrief(BaseModel):
-    """Brief patient info for embedding in other responses."""
+    """Brief patient info for list / search responses.
+
+    Phase A / Step 6: deliberately omits address, phone, email,
+    allergies, and medical_conditions so a single bulk export
+    cannot exfiltrate the full PHI set in one call. Use
+    :class:`PatientResponse` on the per-id endpoint when the
+    caller has narrowed their request to a single record.
+    """
 
     id: str
     mrn: str
-    full_name: str
+    first_name: str
+    last_name: str
+    is_active: bool
 
     class Config:
         from_attributes = True
+
+
+class PatientListResponse(BaseModel):
+    """Paginated brief list of patients."""
+
+    patients: List[PatientBrief]
+    total: int
+    skip: int
+    limit: int

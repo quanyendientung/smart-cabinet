@@ -1,7 +1,7 @@
 """User schemas."""
 
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, EmailStr
 
 
@@ -45,6 +45,35 @@ class UserResponse(UserBase):
 
     class Config:
         from_attributes = True
+
+
+class UserBrief(BaseModel):
+    """Brief user projection for list endpoints.
+
+    Phase A / Step 6: omits email, phone, RFID UID, face template
+    ids, last_login, and timestamps. The full record is still
+    available on the per-id endpoint for callers that need it.
+    """
+
+    id: str
+    employee_code: str
+    username: str
+    full_name: str
+    role: str
+    department: Optional[str] = None
+    status: str
+
+    class Config:
+        from_attributes = True
+
+
+class UserListResponse(BaseModel):
+    """Paginated brief user list."""
+
+    users: List["UserBrief"]
+    total: int
+    skip: int
+    limit: int
 
 
 class UserLogin(BaseModel):

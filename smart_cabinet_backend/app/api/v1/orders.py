@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params
 from app.core.security import get_current_user_id
 from app.models.order import MedicationOrder, OrderItem, OrderPriority, OrderStatus
 from app.schemas.order import (
@@ -82,14 +83,16 @@ def _build_item_from_flat(order_data: OrderCreate) -> OrderItem:
 
 @router.get("/", response_model=list[OrderResponse])
 async def list_orders(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    page: Pagination = Depends(pagination_params),
     status: Optional[str] = None,
     patient_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user_id: str = Depends(get_current_user_id),
 ):
-    """List orders with optional filtering."""
+    """List orders with optional filtering.
+
+    Phase A / Step 6: server-side cap is 200 rows per response.
+    """
     query = db.query(MedicationOrder)
 
     if status:
@@ -99,8 +102,8 @@ async def list_orders(
 
     orders = (
         query.order_by(MedicationOrder.created_at.desc())
-        .offset(skip)
-        .limit(limit)
+        .offset(page.skip)
+        .limit(page.limit)
         .all()
     )
     return _flatten(orders)

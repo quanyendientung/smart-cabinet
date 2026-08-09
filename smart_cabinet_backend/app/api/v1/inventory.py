@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_
 
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params
 from app.core.security import get_current_user_id
 from app.models import Inventory, Medication, Device
 from app.schemas.inventory import (
@@ -22,8 +23,7 @@ router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
 @router.get("/", response_model=InventoryListResponse)
 async def list_inventory(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    page: Pagination = Depends(pagination_params),
     device_id: Optional[str] = Query(None),
     medication_id: Optional[str] = Query(None),
     stock_status: Optional[str] = Query(None, description="Filter by stock status: normal, low, critical, out_of_stock"),
@@ -32,7 +32,10 @@ async def list_inventory(
     db: Session = Depends(get_db),
     current_user_id: str = Depends(get_current_user_id),
 ):
-    """List inventory with optional filtering."""
+    """List inventory with optional filtering.
+
+    Phase A / Step 6: server-side cap is 200 rows per response.
+    """
     query = db.query(Inventory).join(Medication)
 
     if device_id:
@@ -60,7 +63,7 @@ async def list_inventory(
             query = query.filter(Inventory.quantity > Inventory.minimum_quantity)
 
     total = query.count()
-    inventory_items = query.offset(skip).limit(limit).all()
+    inventory_items = query.offset(page.skip).limit(page.limit).all()
 
     # Calculate counts
     low_stock_count = db.query(Inventory).filter(

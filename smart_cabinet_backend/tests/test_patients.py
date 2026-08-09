@@ -99,6 +99,51 @@ class TestPatientList:
         resp = client.get("/api/v1/patients/", headers=_admin_headers(client))
         assert resp.status_code == 200
 
+    def test_list_returns_brief_only(self, client, db, auth_headers):
+        """The list endpoint must NOT leak address / phone / email /
+        allergies / medical_conditions. Use the per-id endpoint for
+        those."""
+        from datetime import date
+
+        from app.models.patient import Patient
+
+        p = Patient(
+            id="phi-patient-001",
+            mrn="MRN-PHI-001",
+            first_name="Alice",
+            last_name="Phi",
+            date_of_birth=date(1980, 1, 1),
+            gender="F",
+            address="123 Sensitive Lane",
+            phone="555-LEAK-1",
+            email="leak@example.com",
+            allergies="peanuts",
+            medical_conditions="diabetes",
+        )
+        db.add(p)
+        db.commit()
+
+        resp = client.get("/api/v1/patients/", headers=auth_headers)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert isinstance(body, dict)
+        assert "patients" in body
+        assert body["limit"] <= 100
+        row = next(r for r in body["patients"] if r["id"] == p.id)
+        for forbidden in (
+            "address",
+            "phone",
+            "email",
+            "allergies",
+            "medical_conditions",
+            "date_of_birth",
+        ):
+            assert forbidden not in row, forbidden
+
+    def test_list_limit_enforced(self, client, auth_headers):
+        resp = client.get("/api/v1/patients/?limit=10000", headers=auth_headers)
+        assert resp.status_code == 422
+
 
 # ---------------------------------------------------------------------------
 # GET /patients/search

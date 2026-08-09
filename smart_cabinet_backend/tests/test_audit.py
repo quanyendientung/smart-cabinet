@@ -288,3 +288,11 @@ class TestAuditEventList:
             headers=_admin_headers(client),
         )
         assert response.status_code == 200
+
+    def test_limit_enforced(self, client, admin_user):
+        """Audit list is admin-only AND server cap is 200 rows."""
+        response = client.get(
+            "/api/v1/audit/events?limit=10000",
+            headers=_admin_headers(client),
+        )
+        assert response.status_code == 422

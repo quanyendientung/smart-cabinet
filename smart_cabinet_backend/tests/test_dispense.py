@@ -329,3 +329,10 @@ class TestDispenseEventList:
             headers=_pharm_headers(client),
         )
         assert response.status_code == 200
+
+    def test_limit_enforced(self, client, pharmacist_user):
+        response = client.get(
+            "/api/v1/dispense-events?limit=10000",
+            headers=_pharm_headers(client),
+        )
+        assert response.status_code == 422

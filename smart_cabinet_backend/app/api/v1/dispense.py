@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.devices import require_device_jwt
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params
 from app.core.permissions import require_pharmacist_or_admin
 from app.core.security import get_current_user_id
 from app.models.device import Device
@@ -163,8 +164,7 @@ async def upload_dispense_events_batch(
 
 @router.get("/", response_model=list[DispenseEventResponse])
 async def list_dispense_events(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    page: Pagination = Depends(pagination_params),
     device_id: Optional[str] = None,
     user_id: Optional[str] = None,
     order_id: Optional[str] = None,
@@ -177,6 +177,8 @@ async def list_dispense_events(
 
     Restricted to pharmacist-or-admin because the payload reveals
     which patients received which controlled medications.
+
+    Phase A / Step 6: server-side cap is 200 rows per response.
     """
     query = db.query(DispenseEvent)
 
@@ -191,5 +193,10 @@ async def list_dispense_events(
     if end_date:
         query = query.filter(DispenseEvent.timestamp <= end_date)
 
-    events = query.order_by(DispenseEvent.timestamp.desc()).offset(skip).limit(limit).all()
+    events = (
+        query.order_by(DispenseEvent.timestamp.desc())
+        .offset(page.skip)
+        .limit(page.limit)
+        .all()
+    )
     return events

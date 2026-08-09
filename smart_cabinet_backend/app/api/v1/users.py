@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params
 from app.core.security import (
     get_current_user_id,
     get_password_hash,
@@ -15,22 +16,33 @@ from app.core.security import (
     assert_last_admin_preserved,
 )
 from app.models.user import User, UserRole, EntityStatus
-from app.schemas.user import UserCreate, UserUpdate, UserResponse
+from app.schemas.user import (
+    UserBrief,
+    UserCreate,
+    UserListResponse,
+    UserUpdate,
+    UserResponse,
+)
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
 
-@router.get("/", response_model=list[UserResponse])
+@router.get("/", response_model=UserListResponse)
 async def list_users(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    page: Pagination = Depends(pagination_params),
     role: Optional[str] = None,
     status: Optional[str] = None,
     department: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user_id: str = Depends(get_current_user_id)
 ):
-    """List all users with optional filtering."""
+    """List users with optional filtering.
+
+    Phase A / Step 6: returns :class:`UserBrief` rows (no email,
+    phone, RFID UID, face template ids, last_login) so the list
+    endpoint can't be used to exfiltrate PII in bulk. The full
+    record is still available on ``GET /users/{user_id}``.
+    """
     query = db.query(User).filter(User.status != EntityStatus.DELETED)
 
     if role:
@@ -40,8 +52,19 @@ async def list_users(
     if department:
         query = query.filter(User.department == department)
 
-    users = query.offset(skip).limit(limit).all()
-    return users
+    total = query.count()
+    rows = (
+        query.order_by(User.username.asc())
+        .offset(page.skip)
+        .limit(page.limit)
+        .all()
+    )
+    return UserListResponse(
+        users=[UserBrief.model_validate(u) for u in rows],
+        total=total,
+        skip=page.skip,
+        limit=page.limit,
+    )
 
 
 @router.get("/sync", response_model=dict)

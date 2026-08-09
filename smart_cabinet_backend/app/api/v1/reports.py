@@ -5,12 +5,13 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params
 from app.services.reports.config import (
     ReportType,
     ReportFormat,
@@ -187,7 +188,7 @@ async def download_report(
 @router.post("/preview")
 async def preview_report(
     request: GenerateReportRequest,
-    limit: int = Query(default=100, le=1000),
+    page: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     current_user_id: str = Depends(get_current_user_id),
 ):
@@ -208,13 +209,13 @@ async def preview_report(
         start_date,
         end_date,
         filters,
-        limit,
+        page.limit,
     )
 
     return {
         "report_type": request.report_type.value,
         "total_records": len(data),
-        "preview": data[:limit],
+        "preview": data[: page.limit],
         "columns": [
             {"key": c.key, "header": c.header}
             for c in report_config.default_columns

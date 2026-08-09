@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params_phi
 from app.core.permissions import (
     require_admin,
     require_clinical_or_admin,
@@ -25,7 +26,12 @@ from app.core.permissions import (
 from app.models.patient import Patient
 from app.models.user import User
 from app.schemas.patient import (
-    PatientCreate, PatientUpdate, PatientResponse, PatientSearchResponse
+    PatientBrief,
+    PatientCreate,
+    PatientListResponse,
+    PatientUpdate,
+    PatientResponse,
+    PatientSearchResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -123,18 +129,24 @@ async def synchronize_patient_records(
         )
 
 
-@router.get("/", response_model=List[PatientResponse])
+@router.get("/", response_model=PatientListResponse)
 async def list_patients(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    page: Pagination = Depends(pagination_params_phi),
     search: Optional[str] = Query(None, description="Search by name or MRN"),
     is_active: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
     _user: User = Depends(require_clinical_or_admin),
 ):
-    """List all patients with optional filtering and search.
+    """List patients with optional filtering and search.
 
-    Clinical-or-admin only - patient demographics are PHI.
+    Phase A / Step 6: returns :class:`PatientBrief` rows (no address,
+    phone, email, allergies, or medical_conditions) so a single
+    list call cannot exfiltrate the full PHI set. Use the
+    per-id endpoint to fetch a full record once you have narrowed
+    the result.
+
+    Default cap is 100 rows; the server rejects ``limit`` values
+    above 100 with a 422.
     """
     query = db.query(Patient)
 
@@ -149,18 +161,32 @@ async def list_patients(
     if is_active is not None:
         query = query.filter(Patient.is_active == is_active)
 
-    patients = query.offset(skip).limit(limit).all()
-    return patients
+    total = query.count()
+    patients = (
+        query.order_by(Patient.last_name.asc(), Patient.first_name.asc())
+        .offset(page.skip)
+        .limit(page.limit)
+        .all()
+    )
+    return PatientListResponse(
+        patients=[PatientBrief.model_validate(p) for p in patients],
+        total=total,
+        skip=page.skip,
+        limit=page.limit,
+    )
 
 
 @router.get("/search", response_model=PatientSearchResponse)
 async def search_patients(
     q: str = Query(..., min_length=2, description="Search query"),
-    limit: int = Query(20, ge=1, le=100),
+    page: Pagination = Depends(pagination_params_phi),
     db: Session = Depends(get_db),
     _user: User = Depends(require_clinical_or_admin),
 ):
-    """Search patients by name or MRN. Clinical-or-admin only."""
+    """Search patients by name or MRN. Clinical-or-admin only.
+
+    Phase A / Step 6: returns :class:`PatientBrief` rows only.
+    """
     search_term = f"%{q}%"
     query = db.query(Patient).filter(
         Patient.is_active == True,
@@ -171,9 +197,17 @@ async def search_patients(
     )
 
     total = query.count()
-    patients = query.limit(limit).all()
+    patients = (
+        query.order_by(Patient.last_name.asc(), Patient.first_name.asc())
+        .offset(page.skip)
+        .limit(page.limit)
+        .all()
+    )
 
-    return PatientSearchResponse(patients=patients, total=total)
+    return PatientSearchResponse(
+        patients=[PatientBrief.model_validate(p) for p in patients],
+        total=total,
+    )
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)

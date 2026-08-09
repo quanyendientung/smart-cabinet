@@ -69,23 +69,52 @@ class TestUserList:
     def test_list_users_success(self, client, auth_headers, test_user):
         """Test listing users."""
         response = client.get("/api/v1/users/", headers=auth_headers)
-        
+
         assert response.status_code == 200
         data = response.json()
-        assert isinstance(data, list)
-        assert len(data) >= 1
-    
+        # Phase A / Step 6: list response is now a paginated envelope
+        # containing UserBrief rows (no email / phone / RFID / face / etc).
+        assert isinstance(data, dict)
+        assert "users" in data
+        assert "total" in data
+        assert "skip" in data
+        assert "limit" in data
+        assert isinstance(data["users"], list)
+        assert len(data["users"]) >= 1
+        for u in data["users"]:
+            assert set(u.keys()) >= {
+                "id",
+                "employee_code",
+                "username",
+                "full_name",
+                "role",
+                "department",
+                "status",
+            }
+            assert "email" not in u
+            assert "phone" not in u
+            assert "rfid_uid" not in u
+
     def test_list_users_filter_by_role(self, client, auth_headers, test_user, pharmacist_user):
         """Test filtering users by role."""
         response = client.get(
             "/api/v1/users/?role=nurse",
-            headers=auth_headers
+            headers=auth_headers,
         )
-        
+
         assert response.status_code == 200
         data = response.json()
-        for user in data:
+        assert "users" in data
+        for user in data["users"]:
             assert user["role"] == "nurse"
+
+    def test_list_users_limit_enforced(self, client, auth_headers, test_user):
+        """Limit > 200 is rejected with 422 (server cap)."""
+        response = client.get(
+            "/api/v1/users/?limit=10000",
+            headers=auth_headers,
+        )
+        assert response.status_code == 422
 
 
 class TestUserGet:
