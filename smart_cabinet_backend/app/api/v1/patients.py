@@ -1,4 +1,14 @@
-"""Patient management API endpoints."""
+"""Patient management API endpoints.
+
+Phase A / Step 5 changes
+------------------------
+* All read endpoints now require a clinical-or-admin caller (patients
+  are PHI - Audit 4 / HIPAA).
+* All write endpoints now require a clinical-or-admin caller.
+* ``/{patient_mrn}/sync-his`` is now admin-only because it triggers
+  an external FHIR pipeline (heavy operation, can leak MRN to the
+  external HIS, and is not a routine clinician flow).
+"""
 
 from typing import Optional, List, Dict, Any
 import uuid
@@ -8,8 +18,12 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import get_current_user_id
+from app.core.permissions import (
+    require_admin,
+    require_clinical_or_admin,
+)
 from app.models.patient import Patient
+from app.models.user import User
 from app.schemas.patient import (
     PatientCreate, PatientUpdate, PatientResponse, PatientSearchResponse
 )
@@ -60,6 +74,7 @@ async def synchronize_patient_records(
     patient_mrn: str,
     db: Session = Depends(get_db),
     sync_service=Depends(get_fhir_sync_service),
+    _admin: User = Depends(require_admin),
 ) -> Dict[str, Any]:
     """
     Forces an immediate, synchronous data reconciliation between the internal
@@ -68,6 +83,9 @@ async def synchronize_patient_records(
     Pulls:
     - Patient demographics
     - Active MedicationRequest resources
+
+    Admin-only (Phase A / Step 5): heavy operation, triggers external
+    FHIR calls, and is not a routine clinician flow.
     """
     if sync_service is None:
         raise HTTPException(
@@ -112,9 +130,12 @@ async def list_patients(
     search: Optional[str] = Query(None, description="Search by name or MRN"),
     is_active: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """List all patients with optional filtering and search."""
+    """List all patients with optional filtering and search.
+
+    Clinical-or-admin only - patient demographics are PHI.
+    """
     query = db.query(Patient)
 
     if search:
@@ -137,9 +158,9 @@ async def search_patients(
     q: str = Query(..., min_length=2, description="Search query"),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Search patients by name or MRN."""
+    """Search patients by name or MRN. Clinical-or-admin only."""
     search_term = f"%{q}%"
     query = db.query(Patient).filter(
         Patient.is_active == True,
@@ -159,9 +180,9 @@ async def search_patients(
 async def get_patient(
     patient_id: str,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Get a specific patient by ID."""
+    """Get a specific patient by ID. Clinical-or-admin only."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
 
     if not patient:
@@ -177,10 +198,9 @@ async def get_patient(
 async def create_patient(
     patient_data: PatientCreate,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Create a new patient."""
-    # Check if MRN already exists
+    """Create a new patient. Clinical-or-admin only."""
     existing = db.query(Patient).filter(Patient.mrn == patient_data.mrn).first()
     if existing:
         raise HTTPException(
@@ -214,9 +234,9 @@ async def update_patient(
     patient_id: str,
     patient_data: PatientUpdate,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Update an existing patient."""
+    """Update an existing patient. Clinical-or-admin only."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
 
     if not patient:
@@ -239,9 +259,9 @@ async def update_patient(
 async def delete_patient(
     patient_id: str,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Soft delete a patient (set is_active to False)."""
+    """Soft delete a patient (set is_active to False). Clinical-or-admin only."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
 
     if not patient:
