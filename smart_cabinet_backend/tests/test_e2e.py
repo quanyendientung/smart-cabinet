@@ -38,12 +38,19 @@ class TestAuthenticationWorkflow:
 
 class TestDeviceRegistrationWorkflow:
     """Test device registration and heartbeat workflow."""
-    
-    def test_register_and_heartbeat(self, client, test_device):
+
+    def test_register_and_heartbeat(self, client, test_device, test_user):
         """Test registering device and sending heartbeats."""
         # Device should already be registered in fixture
-        
-        # Send heartbeat
+
+        # Send heartbeat - requires a device-scoped JWT (Phase A / Step 4).
+        from app.core.security import create_access_token
+
+        device_token = create_access_token(
+            data={"sub": test_device.id, "type": "device", "roles": ["device"]}
+        )
+        device_headers = {"Authorization": f"Bearer {device_token}"}
+
         heartbeat_response = client.post(
             f"/api/v1/devices/{test_device.id}/heartbeat",
             json={
@@ -56,13 +63,21 @@ class TestDeviceRegistrationWorkflow:
                 "temperature": 45.0,
                 "active_sessions": 1,
                 "pending_alerts": 0,
-            }
+            },
+            headers=device_headers,
         )
         assert heartbeat_response.status_code == 200
-        
-        # Verify status
+
+        # Verify status - requires clinical/admin auth (Phase A / Step 4).
+        login_resp = client.post(
+            "/api/v1/auth/login",
+            json={"username": "testuser", "password": "testpass123"},
+        )
+        user_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
         status_response = client.get(
-            f"/api/v1/devices/{test_device.id}/status"
+            f"/api/v1/devices/{test_device.id}/status",
+            headers=user_headers,
         )
         assert status_response.status_code == 200
 
