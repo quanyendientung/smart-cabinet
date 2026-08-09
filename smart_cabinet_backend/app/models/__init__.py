@@ -8,6 +8,7 @@ from app.models.order import MedicationOrder, OrderItem
 from app.models.audit import AuditLog
 from app.models.dispense_event import DispenseEvent
 from app.models.inventory import Inventory
+from app.models.token_blacklist import TokenBlacklist
 
 __all__ = [
     "User",
@@ -19,4 +20,5 @@ __all__ = [
     "AuditLog",
     "DispenseEvent",
     "Inventory",
+    "TokenBlacklist",
 ]

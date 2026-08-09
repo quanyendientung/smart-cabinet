@@ -85,10 +85,18 @@ class TestAuthRefresh:
 
 class TestAuthLogout:
     """Tests for POST /api/v1/auth/logout"""
-    
-    def test_logout_success(self, client):
-        """Test successful logout."""
-        response = client.post("/api/v1/auth/logout")
-        
+
+    def test_logout_success(self, client, test_user, auth_headers):
+        """Logout revokes the bearer token used for the call."""
+        response = client.post(
+            "/api/v1/auth/logout",
+            headers=auth_headers,
+        )
+
         assert response.status_code == 200
         assert response.json()["message"] == "Successfully logged out"
+
+    def test_logout_without_token_is_rejected(self, client):
+        """Logout now requires a valid bearer token (was a no-op)."""
+        response = client.post("/api/v1/auth/logout")
+        assert response.status_code == 401

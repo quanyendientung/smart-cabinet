@@ -13,6 +13,9 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.user import User, UserRole, EntityStatus
+# ``TokenBlacklist`` is imported lazily inside the revocation helpers
+# below to avoid pulling the entire ``app.models`` package in at module
+# import time.
 
 settings = get_settings()
 
@@ -160,6 +163,147 @@ def constant_time_str_eq(a: str, b: str) -> bool:
         return compare_digest(str(a), str(b))
     except (TypeError, ValueError):
         return False
+
+
+# ---------------------------------------------------------------------------
+# Token revocation (Phase A - Step 2)
+# ---------------------------------------------------------------------------
+
+from datetime import datetime as _dt  # noqa: E402  (local alias keeps top clean)
+
+
+def _normalise_exp(exp: Any) -> _dt:
+    """Convert a JWT ``exp`` claim (epoch seconds or datetime) to ``datetime``."""
+    if isinstance(exp, _dt):
+        return exp
+    try:
+        return _dt.fromtimestamp(int(exp), tz=timezone.utc)
+    except (TypeError, ValueError):
+        # If the token had no ``exp`` (shouldn't happen with our helpers),
+        # fall back to a short-lived revocation window so the row still
+        # serves its purpose but doesn't accumulate forever.
+        return _dt.now(timezone.utc) + timedelta(hours=1)
+
+
+def revoke_token(
+    db: Session,
+    *,
+    jti: str,
+    user_id: str | None,
+    exp: Any,
+    token_type: str = "access",
+    reason: str | None = None,
+) -> bool:
+    """Persist a revoked token identifier.
+
+    Returns ``True`` if a new row was inserted, ``False`` if the ``jti``
+    was already blacklisted (idempotent). Also performs opportunistic
+    cleanup of expired entries (best-effort, single delete) so the table
+    doesn't grow without bound in long-lived deployments.
+    """
+    # Lazy import keeps ``app.core.security`` importable without forcing
+    # the full ``app.models`` package to load.
+    from app.models.token_blacklist import TokenBlacklist
+
+    if not jti:
+        raise ValueError("jti is required")
+
+    expires_at = _normalise_exp(exp)
+
+    existing = (
+        db.query(TokenBlacklist)
+        .filter(TokenBlacklist.jti == jti)
+        .first()
+    )
+    if existing is not None:
+        return False
+
+    row = TokenBlacklist(
+        jti=jti,
+        user_id=user_id,
+        token_type=token_type,
+        expires_at=expires_at.replace(tzinfo=None) if expires_at.tzinfo else expires_at,
+        reason=reason,
+    )
+    db.add(row)
+
+    # Best-effort prune of expired entries; ignore failures - revocation is
+    # the primary contract.
+    try:
+        db.query(TokenBlacklist).filter(TokenBlacklist.expires_at < _dt.utcnow()).delete(synchronize_session=False)
+    except Exception:  # pragma: no cover - cleanup is best-effort
+        db.rollback()
+        db.add(row)
+
+    db.commit()
+    return True
+
+
+def is_token_revoked(db: Session, jti: str) -> bool:
+    """Return ``True`` if *jti* has been revoked.
+
+    Used by ``get_current_user`` to short-circuit requests with logged-out
+    or rotated tokens.
+    """
+    # Lazy import keeps ``app.core.security`` importable without forcing
+    # the full ``app.models`` package to load.
+    from app.models.token_blacklist import TokenBlacklist
+
+    if not jti:
+        return False
+    return (
+        db.query(TokenBlacklist.jti)
+        .filter(TokenBlacklist.jti == jti)
+        .first()
+        is not None
+    )
+
+
+def get_current_active_user(
+    db: Session = Depends(get_db),
+    token: str = Depends(oauth2_scheme),
+) -> User:
+    """Resolve the caller and assert they are ACTIVE in the database.
+
+    Differs from ``require_admin`` by NOT enforcing a specific role. It
+    DOES enforce:
+      * the JWT signature/exp is valid,
+      * the ``jti`` is not on the revocation blacklist,
+      * the user row exists and ``status == ACTIVE``.
+
+    Returns the caller row on success. Raises 401 otherwise. We
+    deliberately re-read ``user.status`` from the DB on every request so
+    that demoting/suspending a user takes effect immediately, instead of
+    waiting for their access token to expire (Audit 1 CRIT #4).
+    """
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+    payload = decode_token(token)
+    if payload is None:
+        raise credentials_exception
+
+    jti = payload.get("jti")
+    user_id = payload.get("sub")
+    if not user_id or not jti:
+        raise credentials_exception
+
+    if is_token_revoked(db, jti):
+        raise credentials_exception
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None or user.status == EntityStatus.DELETED:
+        raise credentials_exception
+    if user.status != EntityStatus.ACTIVE:
+        # Account has been demoted / suspended since the token was issued.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is not active",
+        )
+    return user
 
 
 def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:

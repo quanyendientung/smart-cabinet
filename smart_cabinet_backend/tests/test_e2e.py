@@ -29,8 +29,10 @@ class TestAuthenticationWorkflow:
         )
         assert refresh_response.status_code == 200
         
-        # Step 4: Logout
-        logout_response = client.post("/api/v1/auth/logout")
+        # Step 4: Logout (now requires the access token in Authorization)
+        logout_response = client.post(
+            "/api/v1/auth/logout", headers=headers
+        )
         assert logout_response.status_code == 200
 
 
