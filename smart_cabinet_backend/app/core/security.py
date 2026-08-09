@@ -352,16 +352,6 @@ async def get_current_user_id(token: str = Depends(oauth2_scheme)) -> str:
     return user_id
 
 
-def verify_role(token: str, required_roles: list[str]) -> bool:
-    """Verify that the token has one of the required roles."""
-    payload = decode_token(token)
-    if payload is None:
-        return False
-
-    token_roles = payload.get("roles", [])
-    return any(role in token_roles for role in required_roles)
-
-
 async def require_admin(
     db: Session = Depends(get_db),
     current_user_id: str = Depends(get_current_user_id),
