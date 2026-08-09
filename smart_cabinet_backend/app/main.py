@@ -6,10 +6,16 @@ from fastapi.responses import JSONResponse
 import logging
 
 from app.core.config import get_settings
+from app.core.security import validate_secrets
 from app.api.v1.router import api_router
 from app.api.v1.websocket import router as websocket_router
 
 settings = get_settings()
+
+# Fail fast on insecure secrets BEFORE we wire up routers or DB sessions.
+# Tests opt in via the ``ALLOW_INSECURE_SECRETS`` env var (see
+# ``tests/conftest.py``).
+validate_secrets()
 
 # Configure logging
 logging.basicConfig(

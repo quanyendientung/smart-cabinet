@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from secrets import compare_digest
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -18,6 +19,90 @@ settings = get_settings()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.api_prefix}/auth/login")
 
+# ---------------------------------------------------------------------------
+# Secret hardening (Phase A - Step 1)
+# ---------------------------------------------------------------------------
+
+# Known-bad placeholder secrets that MUST never be accepted in any environment.
+_INSECURE_SECRET_MARKERS = (
+    "your-secret-key-change-in-production",
+    "changeme",
+    "secret",
+    "default",
+    "placeholder",
+    "insecure",
+)
+
+# Minimum acceptable entropy/length for production secrets.
+_MIN_SECRET_LENGTH = 32
+
+
+class InsecureSecretError(RuntimeError):
+    """Raised at startup when a critical secret is missing or insecure.
+
+    The application intentionally fails fast rather than booting with a
+    weak/placeholder JWT signing key. This protects against the most
+    common production foot-gun: deploying with the default development
+    secret still in ``.env``.
+    """
+
+
+def _is_insecure_secret(value: str | None) -> str | None:
+    """Return a human-readable reason if *value* looks insecure, else ``None``.
+
+    The check is intentionally conservative: empty, too short, or matching a
+    known placeholder all count as insecure.
+    """
+    if value is None:
+        return "secret is not configured"
+    if not isinstance(value, str):
+        return "secret has wrong type"
+    stripped = value.strip()
+    if not stripped:
+        return "secret is empty"
+    if len(stripped) < _MIN_SECRET_LENGTH:
+        return f"secret is shorter than {_MIN_SECRET_LENGTH} chars"
+    lowered = stripped.lower()
+    for marker in _INSECURE_SECRET_MARKERS:
+        if marker in lowered:
+            return f"secret matches insecure placeholder marker '{marker}'"
+    return None
+
+
+def validate_secrets(*, allow_insecure: bool | None = None) -> None:
+    """Validate every critical secret at application startup.
+
+    Parameters
+    ----------
+    allow_insecure:
+        Explicit override for local development / tests. When ``True`` the
+        check is skipped. When ``None`` (default) we honour the environment
+        variable ``ALLOW_INSECURE_SECRETS`` so test fixtures can opt in via
+        ``monkeypatch.setenv`` without having to import private symbols.
+    """
+    if allow_insecure is None:
+        from os import getenv
+
+        allow_insecure = getenv("ALLOW_INSECURE_SECRETS", "").lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+
+    if allow_insecure:
+        return
+
+    problems: list[str] = []
+    reason = _is_insecure_secret(settings.secret_key)
+    if reason is not None:
+        problems.append(f"JWT secret_key: {reason}")
+
+    if problems:
+        raise InsecureSecretError(
+            "Refusing to start: insecure secrets detected - "
+            + "; ".join(problems)
+        )
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a password against its hash."""
@@ -29,11 +114,60 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
+# ---------------------------------------------------------------------------
+# Device shared secret helpers (Phase A - Step 1)
+# ---------------------------------------------------------------------------
+
+# Re-use bcrypt for device secrets so we get a single, audited hashing path.
+# Device secrets are high-entropy tokens generated at provisioning, so a
+# single round of bcrypt is sufficient and avoids the cost blow-up that
+# would hit user passwords if we raised the default rounds.
+_DEVICE_PWD_CONTEXT = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=4)
+
+
+def hash_device_secret(plain: str) -> tuple[str, str]:
+    """Hash a device shared secret.
+
+    Returns ``(hash, prefix)`` where *prefix* is the last 4 characters of
+    *plain* for support / debugging visibility (matching what most cloud
+    providers do for API keys).
+    """
+    if not plain or not isinstance(plain, str):
+        raise ValueError("device secret must be a non-empty string")
+    return _DEVICE_PWD_CONTEXT.hash(plain), plain[-4:]
+
+
+def verify_device_secret(plain: str, hashed: str) -> bool:
+    """Constant-time-ish verify of a device shared secret against its hash."""
+    if not plain or not hashed:
+        return False
+    try:
+        return _DEVICE_PWD_CONTEXT.verify(plain, hashed)
+    except (ValueError, TypeError):
+        return False
+
+
+def constant_time_str_eq(a: str, b: str) -> bool:
+    """Backwards-compatible constant-time string comparison shim.
+
+    ``secrets.compare_digest`` rejects strings of different types/lengths in
+    some Python versions - we coerce to ``str`` first and treat empty as
+    non-match.
+    """
+    if not a or not b:
+        return False
+    try:
+        return compare_digest(str(a), str(b))
+    except (TypeError, ValueError):
+        return False
+
+
 def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
     """Create a JWT access token."""
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.access_token_expire_minutes))
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc)})
+    jti = __import__("uuid").uuid4().hex
+    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc), "jti": jti})
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
 
 
@@ -41,7 +175,8 @@ def create_refresh_token(data: dict[str, Any]) -> str:
     """Create a JWT refresh token."""
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc), "type": "refresh"})
+    jti = __import__("uuid").uuid4().hex
+    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc), "type": "refresh", "jti": jti})
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
 
 
@@ -61,15 +196,15 @@ async def get_current_user_id(token: str = Depends(oauth2_scheme)) -> str:
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    
+
     payload = decode_token(token)
     if payload is None:
         raise credentials_exception
-    
+
     user_id: str = payload.get("sub")
     if user_id is None:
         raise credentials_exception
-    
+
     return user_id
 
 
