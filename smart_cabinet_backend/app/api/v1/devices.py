@@ -278,6 +278,24 @@ async def device_heartbeat(
     device.disk_usage = health.disk_usage
     device.temperature = health.temperature
 
+    # Phase B / Step 1: emit device-offline bell alert when the
+    # heartbeat reports an unhealthy device. The rule itself
+    # deduplicates so we don't push a row on every degraded poll.
+    if health.status != "healthy":
+        try:
+            from app.services.alert_rules import emit_device_offline
+            emit_device_offline(
+                db,
+                device_id=device.id,
+                device_name=device.device_name,
+                last_heartbeat=device.last_heartbeat,
+            )
+        except Exception as _alert_exc:  # pragma: no cover - best effort
+            import logging as _logging
+            _logging.getLogger(__name__).warning(
+                "device-offline alert failed: %s", _alert_exc
+            )
+
     # Surface persistent degraded health into the audit log so ops can
     # build alerting on it.
     degraded = (

@@ -24,6 +24,7 @@ class EventType(str, Enum):
     ALERT = "alert"
     ORDER_UPDATE = "order_update"
     SYNC_COMPLETE = "sync_complete"
+    NOTIFICATION = "notification"
 
 
 class ConnectionManager:
@@ -37,6 +38,7 @@ class ConnectionManager:
             "devices": set(),
             "alerts": set(),
             "orders": set(),
+            "notifications": set(),
             "all": set(),
         }
         self.user_connections: Dict[str, WebSocket] = {}
@@ -272,3 +274,23 @@ async def broadcast_order_update(order_data: dict):
         order_data,
         action="updated"
     ), room="orders")
+
+
+async def broadcast_notification(notification_data: dict, *, user_id: str = None):
+    """Push a notification event to a specific user (or everyone).
+
+    The payload mirrors the notification's wire format so the
+    admin-dashboard bell can drop the row straight into state without
+    a re-fetch. ``user_id`` is matched against
+    ``manager.user_connections``; if missing, the event is broadcast
+    to the ``notifications`` room (clients subscribed to ``all`` or
+    ``notifications`` pick it up).
+    """
+    message = create_event(
+        EventType.NOTIFICATION,
+        notification_data,
+        action="created",
+    )
+    if user_id:
+        await manager.send_personal(message, user_id)
+    await manager.broadcast(message, room="notifications")

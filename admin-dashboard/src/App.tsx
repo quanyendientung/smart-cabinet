@@ -14,6 +14,7 @@ import { DeviceDetailPage } from './pages/devices/DeviceDetailPage'
 import { AuditLogsPage } from './pages/audit/AuditLogsPage'
 import { ReportsPage } from './pages/reports/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { NotificationsPage } from './pages/notifications/NotificationsPage'
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated } = useAuthStore()
@@ -53,6 +54,7 @@ const App: React.FC = () => {
         <Route path="audit" element={<AuditLogsPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
       </Route>
       
       {/* Catch all */}

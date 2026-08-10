@@ -9,6 +9,8 @@ from app.models.audit import AuditLog
 from app.models.dispense_event import DispenseEvent
 from app.models.inventory import Inventory
 from app.models.token_blacklist import TokenBlacklist
+from app.models.notification import Notification, NotificationCategory, NotificationSeverity
+from app.models.notification_subscription import NotificationSubscription
 
 __all__ = [
     "User",
@@ -21,4 +23,8 @@ __all__ = [
     "DispenseEvent",
     "Inventory",
     "TokenBlacklist",
+    "Notification",
+    "NotificationCategory",
+    "NotificationSeverity",
+    "NotificationSubscription",
 ]

@@ -569,4 +569,114 @@ export const ordersApi = {
     api.patch<OrderResponse>(`/orders/${id}`, payload).then((r) => r.data),
 }
 
+// ── Notifications (Phase B) ──────────────────────────────────────────────────
+
+export type NotificationCategory =
+  | 'low_stock'
+  | 'expiring'
+  | 'dispense'
+  | 'device_offline'
+  | 'override'
+  | 'security'
+  | 'system'
+
+export type NotificationSeverity = 'info' | 'warning' | 'error' | 'critical'
+
+export interface Notification {
+  id: string
+  event_id: string
+  user_id: string | null
+  target_role: string | null
+  category: NotificationCategory | string
+  severity: NotificationSeverity | string
+  title: string
+  message: string
+  details: Record<string, unknown>
+  action_url: string | null
+  resource_type: string | null
+  resource_id: string | null
+  is_read: boolean
+  read_at: string | null
+  is_dismissed: boolean
+  dismissed_at: string | null
+  created_at: string
+  expires_at: string | null
+}
+
+export interface NotificationListResponse {
+  notifications: Notification[]
+  total: number
+  unread_count: number
+  skip: number
+  limit: number
+}
+
+export interface NotificationSubscription {
+  id: string
+  user_id: string
+  category: NotificationCategory | string
+  channels: Record<string, boolean>
+  min_severity: NotificationSeverity | string
+  created_at: string
+  updated_at: string
+}
+
+export interface SubscriptionListResponse {
+  subscriptions: NotificationSubscription[]
+}
+
+export const notificationsApi = {
+  list: (params: {
+    skip?: number
+    limit?: number
+    unread_only?: boolean
+    include_dismissed?: boolean
+  } = {}) =>
+    api
+      .get<NotificationListResponse>('/notifications/', { params })
+      .then((r) => r.data),
+  unreadCount: () =>
+    api.get<{ unread_count: number }>('/notifications/unread-count').then((r) => r.data),
+  markRead: (id: string) =>
+    api.patch<Notification>(`/notifications/${id}`, { is_read: true }).then((r) => r.data),
+  dismiss: (id: string) =>
+    api
+      .post<Notification>(`/notifications/${id}/dismiss`)
+      .then((r) => r.data),
+  markAllRead: (older_than?: string) =>
+    api
+      .post<{ updated: number }>(
+        '/notifications/mark-all-read',
+        older_than ? { older_than } : {},
+      )
+      .then((r) => r.data),
+  create: (payload: {
+    category: NotificationCategory | string
+    severity?: NotificationSeverity | string
+    title: string
+    message: string
+    details?: Record<string, unknown>
+    action_url?: string | null
+    resource_type?: string | null
+    resource_id?: string | null
+    user_id?: string | null
+    target_role?: string | null
+  }) =>
+    api.post<Notification>('/notifications/', payload).then((r) => r.data),
+  listSubscriptions: () =>
+    api
+      .get<SubscriptionListResponse>('/notifications/subscriptions')
+      .then((r) => r.data),
+  upsertSubscription: (
+    category: string,
+    payload: { channels: Record<string, boolean>; min_severity: NotificationSeverity | string },
+  ) =>
+    api
+      .put<NotificationSubscription>(
+        `/notifications/subscriptions/${category}`,
+        payload,
+      )
+      .then((r) => r.data),
+}
+
 export { BASE_URL }
