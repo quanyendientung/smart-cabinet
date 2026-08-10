@@ -103,6 +103,9 @@ logs/
 *.seed
 *.pid.lock
 
+# Edge pytest baseline / run output
+edge-pytest-*.txt
+
 # ── Local credentials / keys ─────────────────────────────────────────────────
 *.pem
 *.key
@@ -129,6 +132,9 @@ playwright-report/
 playwright/.cache/
 test-results/
 coverage/
+
+# Test databases
+*.db
 
 # ── Misc project files ──────────────────────────────────────────────────────
 *.local
