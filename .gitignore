@@ -144,3 +144,6 @@ smart_cabinet_backend/reports/
 *.bak
 *.swp
 *.tmp
+
+# Vite TypeScript declarations (auto-generated)
+admin-dashboard/src/vite-env.d.ts
