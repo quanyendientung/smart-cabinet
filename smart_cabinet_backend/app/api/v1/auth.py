@@ -13,6 +13,14 @@ Phase A / Step 2 changes:
   * ``/device`` now uses ``verify_device_secret()`` against the
     ``device_secret_hash`` column (was reading the non-existent
     ``device.device_secret`` plaintext column).
+
+Phase A / Step 7 changes:
+  * Replaces the placeholder ``/verify-nurse`` endpoint (which always
+    returned ``verified=True``) with a real TOTP-based MFA flow:
+      - ``POST /auth/mfa/setup``         start setup (returns QR + codes)
+      - ``POST /auth/mfa/confirm``       confirm code, activate MFA
+      - ``POST /auth/mfa/verify``        verify code on protected routes
+      - ``POST /auth/mfa/disable``       turn off MFA
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -33,7 +41,16 @@ from app.core.security import (
 from app.models.device import Device
 from app.models.user import EntityStatus, User
 from app.schemas.auth import LoginRequest, RefreshTokenRequest, Token
+from app.schemas.mfa import (
+    MFAConfirmRequest,
+    MFADisableRequest,
+    MFASetupRequest,
+    MFASetupResponse,
+    MFAVerifyRequest,
+    MFAVerifyResponse,
+)
 from app.schemas.user import UserResponse
+from app.services import mfa as mfa_service
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -248,23 +265,223 @@ async def get_me(
     return current_user
 
 
-@router.post("/verify-nurse")
+@router.post("/verify-nurse", deprecated=True)
 async def verify_nurse_credentials(
     request: dict,
     db: Session = Depends(get_db),
 ):
-    """Verify nurse credentials for dual-factor authentication."""
-    rfid_uid = request.get("rfid_uid")
-    biometric_vector = request.get("biometric_vector")  # noqa: F841 - reserved
+    """DEPRECATED - retained only for backward compatibility.
 
+    Replaced by the proper TOTP endpoints below (``/mfa/setup``,
+    ``/mfa/confirm``, ``/mfa/verify``). New callers MUST use those
+    instead. The legacy endpoint still resolves an RFID UID to a user
+    row so existing dispense flows that only need "is this card
+    recognised?" keep working without forcing an MFA code on every
+    dispense, but it no longer auto-attests any biometric/face data.
+    """
+    rfid_uid = request.get("rfid_uid")
     if not rfid_uid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="RFID UID is required",
         )
 
+    user = db.query(User).filter(User.rfid_uid == rfid_uid).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="RFID badge is not registered",
+        )
+
+    status_value = (
+        user.status.value if hasattr(user.status, "value") else user.status
+    )
+    if status_value != EntityStatus.ACTIVE.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is not active",
+        )
+
     return {
         "verified": True,
-        "nurse_id": rfid_uid,
-        "timestamp": "2026-08-02T10:36:00Z",
+        "user_id": user.id,
+        "full_name": user.full_name,
+        "role": user.role.value if hasattr(user.role, "value") else user.role,
+        "mfa_enabled": bool(user.mfa_enabled),
     }
+
+
+# ---------------------------------------------------------------------------
+# MFA endpoints (Phase A / Step 7)
+# ---------------------------------------------------------------------------
+
+
+def _remaining_backup_codes(stored_map) -> int:
+    if not stored_map:
+        return 0
+    return sum(1 for used in stored_map.values() if not used)
+
+
+@router.post("/mfa/setup", response_model=MFASetupResponse)
+async def mfa_setup(
+    request: MFASetupRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Begin TOTP MFA enrolment for the current user.
+
+    The user must re-confirm their password (re-auth) before we hand
+    out a fresh secret. The secret and one-shot backup codes are
+    returned to the client exactly once and never again.
+    """
+    if not verify_password(request.password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Password verification failed",
+        )
+
+    secret = mfa_service.generate_secret()
+    backup_codes = mfa_service.generate_backup_codes()
+    backup_hashes = {mfa_service.hash_backup_code(code): False for code in backup_codes}
+
+    # Hold the seed in the ``pending`` slot until the user proves they
+    # captured it correctly by submitting a valid TOTP code.
+    current_user.mfa_setup_pending_secret = secret
+    current_user.mfa_backup_codes = backup_hashes
+    db.commit()
+
+    return MFASetupResponse(
+        secret=secret,
+        provisioning_uri=mfa_service.provisioning_uri(
+            secret,
+            account_name=current_user.username,
+        ),
+        backup_codes=backup_codes,
+    )
+
+
+@router.post("/mfa/confirm", response_model=MFAVerifyResponse)
+async def mfa_confirm(
+    request: MFAConfirmRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Confirm a TOTP code and promote the pending secret to active."""
+    pending = current_user.mfa_setup_pending_secret
+    if not pending:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No pending MFA setup - call /mfa/setup first",
+        )
+
+    if not mfa_service.verify_totp(pending, request.code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid TOTP code",
+        )
+
+    current_user.mfa_secret = pending
+    current_user.mfa_setup_pending_secret = None
+    current_user.mfa_enabled = True
+    db.commit()
+
+    return MFAVerifyResponse(
+        verified=True,
+        method="totp",
+        remaining_backup_codes=_remaining_backup_codes(current_user.mfa_backup_codes),
+    )
+
+
+@router.post("/mfa/verify", response_model=MFAVerifyResponse)
+async def mfa_verify(
+    request: MFAVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Verify a TOTP / backup code for the current user.
+
+    Used to gate sensitive operations (controlled-substance dispense,
+    user-management changes, etc.). If MFA is not enabled for the user
+    we short-circuit to ``verified=True`` so existing flows don't have
+    to special-case "MFA off" everywhere.
+    """
+    if not current_user.mfa_enabled:
+        return MFAVerifyResponse(
+            verified=True,
+            method="n/a",
+            remaining_backup_codes=0,
+        )
+
+    code = request.code.strip()
+    method = "totp"
+    used_hash: str | None = None
+
+    if mfa_service.verify_totp(current_user.mfa_secret or "", code):
+        used_hash = None
+        method = "totp"
+    else:
+        method = "backup_code"
+        used_hash = mfa_service.verify_backup_code(code, current_user.mfa_backup_codes)
+
+    if used_hash is None and method == "backup_code":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid MFA code",
+        )
+
+    if used_hash is not None:
+        # Mark the consumed backup code as used (single-use).
+        current_user.mfa_backup_codes[used_hash] = True
+        db.commit()
+
+    return MFAVerifyResponse(
+        verified=True,
+        method=method,
+        remaining_backup_codes=_remaining_backup_codes(current_user.mfa_backup_codes),
+    )
+
+
+@router.post("/mfa/disable", response_model=MFAVerifyResponse)
+async def mfa_disable(
+    request: MFADisableRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Disable MFA for the current user.
+
+    Requires both the current password AND a valid TOTP/backup code so
+    a stolen access token alone cannot turn MFA off.
+    """
+    if not current_user.mfa_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="MFA is not enabled for this user",
+        )
+
+    if not verify_password(request.password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Password verification failed",
+        )
+
+    code = request.code.strip()
+    valid = mfa_service.verify_totp(current_user.mfa_secret or "", code)
+    if not valid:
+        used = mfa_service.verify_backup_code(code, current_user.mfa_backup_codes)
+        if not used:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid MFA code",
+            )
+
+    current_user.mfa_enabled = False
+    current_user.mfa_secret = None
+    current_user.mfa_setup_pending_secret = None
+    current_user.mfa_backup_codes = {}
+    db.commit()
+
+    return MFAVerifyResponse(
+        verified=True,
+        method="totp",
+        remaining_backup_codes=0,
+    )
