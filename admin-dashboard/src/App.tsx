@@ -14,6 +14,8 @@ import { DeviceDetailPage } from './pages/devices/DeviceDetailPage'
 import { AuditLogsPage } from './pages/audit/AuditLogsPage'
 import { ReportsPage } from './pages/reports/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { NotificationsPage } from './pages/notifications/NotificationsPage'
+import { ShiftHandoverPage } from './pages/shift/ShiftHandoverPage'
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated } = useAuthStore()
@@ -52,7 +54,9 @@ const App: React.FC = () => {
         <Route path="devices/:id" element={<DeviceDetailPage />} />
         <Route path="audit" element={<AuditLogsPage />} />
         <Route path="reports" element={<ReportsPage />} />
+        <Route path="shift-handover" element={<ShiftHandoverPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
       </Route>
       
       {/* Catch all */}

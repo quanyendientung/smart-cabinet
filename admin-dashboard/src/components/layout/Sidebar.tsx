@@ -8,6 +8,7 @@ import {
   Package,
   Cpu,
   ClipboardList,
+  ClipboardCheck,
   BarChart3,
   Settings,
   ChevronLeft,
@@ -28,6 +29,7 @@ const navigation = [
   { name: 'Inventory', href: '/inventory', icon: Package },
   { name: 'Devices', href: '/devices', icon: Cpu },
   { name: 'Audit Logs', href: '/audit', icon: ClipboardList },
+  { name: 'Shift Handover', href: '/shift-handover', icon: ClipboardCheck },
   { name: 'Reports', href: '/reports', icon: BarChart3 },
   { name: 'Settings', href: '/settings', icon: Settings },
 ]

@@ -569,4 +569,233 @@ export const ordersApi = {
     api.patch<OrderResponse>(`/orders/${id}`, payload).then((r) => r.data),
 }
 
+// ── Notifications (Phase B) ──────────────────────────────────────────────────
+
+export type NotificationCategory =
+  | 'low_stock'
+  | 'expiring'
+  | 'dispense'
+  | 'device_offline'
+  | 'override'
+  | 'security'
+  | 'system'
+
+export type NotificationSeverity = 'info' | 'warning' | 'error' | 'critical'
+
+export interface Notification {
+  id: string
+  event_id: string
+  user_id: string | null
+  target_role: string | null
+  category: NotificationCategory | string
+  severity: NotificationSeverity | string
+  title: string
+  message: string
+  details: Record<string, unknown>
+  action_url: string | null
+  resource_type: string | null
+  resource_id: string | null
+  is_read: boolean
+  read_at: string | null
+  is_dismissed: boolean
+  dismissed_at: string | null
+  created_at: string
+  expires_at: string | null
+}
+
+export interface NotificationListResponse {
+  notifications: Notification[]
+  total: number
+  unread_count: number
+  skip: number
+  limit: number
+}
+
+export interface NotificationSubscription {
+  id: string
+  user_id: string
+  category: NotificationCategory | string
+  channels: Record<string, boolean>
+  min_severity: NotificationSeverity | string
+  created_at: string
+  updated_at: string
+}
+
+export interface SubscriptionListResponse {
+  subscriptions: NotificationSubscription[]
+}
+
+export const notificationsApi = {
+  list: (params: {
+    skip?: number
+    limit?: number
+    unread_only?: boolean
+    include_dismissed?: boolean
+  } = {}) =>
+    api
+      .get<NotificationListResponse>('/notifications/', { params })
+      .then((r) => r.data),
+  unreadCount: () =>
+    api.get<{ unread_count: number }>('/notifications/unread-count').then((r) => r.data),
+  markRead: (id: string) =>
+    api.patch<Notification>(`/notifications/${id}`, { is_read: true }).then((r) => r.data),
+  dismiss: (id: string) =>
+    api
+      .post<Notification>(`/notifications/${id}/dismiss`)
+      .then((r) => r.data),
+  markAllRead: (older_than?: string) =>
+    api
+      .post<{ updated: number }>(
+        '/notifications/mark-all-read',
+        older_than ? { older_than } : {},
+      )
+      .then((r) => r.data),
+  create: (payload: {
+    category: NotificationCategory | string
+    severity?: NotificationSeverity | string
+    title: string
+    message: string
+    details?: Record<string, unknown>
+    action_url?: string | null
+    resource_type?: string | null
+    resource_id?: string | null
+    user_id?: string | null
+    target_role?: string | null
+  }) =>
+    api.post<Notification>('/notifications/', payload).then((r) => r.data),
+  listSubscriptions: () =>
+    api
+      .get<SubscriptionListResponse>('/notifications/subscriptions')
+      .then((r) => r.data),
+  upsertSubscription: (
+    category: string,
+    payload: { channels: Record<string, boolean>; min_severity: NotificationSeverity | string },
+  ) =>
+    api
+      .put<NotificationSubscription>(
+        `/notifications/subscriptions/${category}`,
+        payload,
+      )
+      .then((r) => r.data),
+}
+
+// ── Shift Handover (Phase B / Step 2) ────────────────────────────────────────
+
+export type HandoverStatus =
+  | 'pending'
+  | 'outgoing_signed'
+  | 'incoming_signed'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
+
+export interface ChecklistItem {
+  type: string
+  description: string
+  count: number
+  severity?: 'info' | 'warning' | 'critical' | null
+}
+
+export interface HandoverResponse {
+  id: string
+  session_id: string
+  device_id: string
+  outgoing_user_id: string
+  outgoing_signed_at: string | null
+  incoming_user_id: string
+  incoming_signed_at: string | null
+  status: HandoverStatus
+  checklist_completed: boolean
+  checklist_items: ChecklistItem[]
+  notes: string | null
+  window_expires_at: string
+  completed_at: string | null
+  cancelled_at: string | null
+  cancelled_by: string | null
+  cancel_reason: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface HandoverInitiatePayload {
+  device_id: string
+  outgoing_user_id: string
+  incoming_user_id: string
+  window_minutes?: number
+  checklist_items?: ChecklistItem[]
+  notes?: string | null
+}
+
+export interface HandoverListResponse {
+  handoffs: HandoverResponse[]
+  total: number
+  skip: number
+  limit: number
+}
+
+export interface ChecklistSummary {
+  items: ChecklistItem[]
+  total: number
+  critical_count: number
+  warning_count: number
+}
+
+export interface ChecklistPreviewParams {
+  device_id: string
+}
+
+export const handoverApi = {
+  /** List all handover records with optional filters. */
+  list: (params?: {
+    device_id?: string
+    status?: HandoverStatus
+    user_id?: string
+    skip?: number
+    limit?: number
+  }) =>
+    api.get<HandoverListResponse>('/dual-auth/handover/', { params }).then((r) => r.data),
+
+  /** Get a single handover record by ID. */
+  get: (id: string) =>
+    api.get<HandoverResponse>(`/dual-auth/handover/${id}`).then((r) => r.data),
+
+  /** Initiate a new shift handover. */
+  initiate: (payload: HandoverInitiatePayload) =>
+    api
+      .post<HandoverResponse>('/dual-auth/handover', payload)
+      .then((r) => r.data),
+
+  /** Record one party's signature. */
+  sign: (handoverId: string, role: 'outgoing' | 'incoming') =>
+    api
+      .patch<HandoverResponse>(`/dual-auth/handover/${handoverId}`, { status: role })
+      .then((r) => r.data),
+
+  /** Submit the handover checklist (moves to COMPLETED if both signed). */
+  completeChecklist: (
+    handoverId: string,
+    checklistItems: ChecklistItem[],
+  ) =>
+    api
+      .post<HandoverResponse>(
+        `/dual-auth/handover/${handoverId}/complete-checklist`,
+        { checklist_items: checklistItems },
+      )
+      .then((r) => r.data),
+
+  /** Cancel an open handover (admin only). */
+  cancel: (handoverId: string, reason: string) =>
+    api
+      .post(`/dual-auth/handover/${handoverId}/cancel`, { reason })
+      .then((r) => r.data),
+
+  /** Preview the checklist snapshot for a device (before initiating). */
+  checklistPreview: (deviceId: string) =>
+    api
+      .get<ChecklistSummary>('/dual-auth/handover/checklist-preview', {
+        params: { device_id: deviceId },
+      })
+      .then((r) => r.data),
+}
+
 export { BASE_URL }

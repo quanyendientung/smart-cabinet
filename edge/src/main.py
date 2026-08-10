@@ -26,6 +26,17 @@ import time
 import uuid
 from typing import Any
 
+from src.domain import (
+    ClinicalWorkflowClient,
+    EmergencyOverrideResult,
+    HandoverInitiationResult,
+    ShiftHandoverStateMachine,
+    HandoverStarted,
+    HandoverSigned,
+    HandoverCompleted,
+    HandoverExpired,
+    HandoverCancelled,
+)
 from src.ai import (
     MockVideoSource,
     OnnxDrugVerifier,
@@ -571,6 +582,7 @@ class EdgeController:
         self.drug_verifier = None
         self.two_person_fsm = TwoPersonRuleStateMachine()
         self.degraded_mode = DegradedModeController()
+        self.shift_handover_fsm: ShiftHandoverStateMachine | None = None
 
         self._is_initialized = False
         self._device_secret: str | None = None
@@ -614,7 +626,17 @@ class EdgeController:
             return False
         
         await self.client.start()
-        
+
+        # Initialize shift handover FSM (uses the same http client + auth)
+        # Note: _auth_headers is a property; lambda defers the property access
+        # so it picks up the current token each time it is called.
+        self.shift_handover_fsm = ShiftHandoverStateMachine(
+            default_window_seconds=900.0,  # 15 minutes
+            backend_client=self.client._http_client,
+            device_id=self.device_id,
+            auth_provider=lambda: self.client._auth_headers,
+        )
+
         self._is_initialized = True
         logger.info("Edge controller initialized successfully")
         return True

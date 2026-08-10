@@ -247,6 +247,41 @@ async def create_inventory(
     )
 
     db.add(inventory)
+    db.flush()
+
+    # Phase B / Step 1: fire low-stock + expiring-soon alerts for
+    # new rows that are already below par or close to expiry.
+    try:
+        from app.services.alert_rules import emit_low_stock, emit_expiring
+        emit_low_stock(
+            db,
+            medication_id=medication.id,
+            medication_name=medication.drug_name,
+            current_quantity=inventory.quantity,
+            minimum_quantity=inventory.minimum_quantity,
+            device_id=inventory.device_id,
+            device_name=device.device_name if device else None,
+        )
+        days_until = (
+            (inventory.expiration_date - datetime.utcnow().date()).days
+            if inventory.expiration_date
+            else None
+        )
+        emit_expiring(
+            db,
+            medication_id=medication.id,
+            medication_name=medication.drug_name,
+            lot_number=inventory.lot_number,
+            current_quantity=inventory.quantity,
+            days_until_expiry=days_until,
+            device_name=device.device_name if device else None,
+        )
+    except Exception as _alert_exc:  # pragma: no cover - best effort
+        import logging as _logging
+        _logging.getLogger(__name__).warning(
+            "inventory create alert failed: %s", _alert_exc
+        )
+
     db.commit()
     db.refresh(inventory)
 
@@ -334,6 +369,27 @@ async def adjust_inventory(
         }
     )
     db.add(audit_log)
+
+    # Phase B / Step 1: surface low-stock alert in the bell when
+    # the new quantity drops below the medication's minimum. The
+    # rule itself deduplicates so re-firing the adjust endpoint
+    # doesn't spam the bell.
+    try:
+        from app.services.alert_rules import emit_low_stock
+        emit_low_stock(
+            db,
+            medication_id=item.medication_id,
+            medication_name=item.medication.drug_name if item.medication else None,
+            current_quantity=new_quantity,
+            minimum_quantity=item.minimum_quantity,
+            device_id=item.device_id,
+            device_name=item.device.device_name if item.device else None,
+        )
+    except Exception as _alert_exc:  # pragma: no cover - best effort
+        import logging as _logging
+        _logging.getLogger(__name__).warning(
+            "low-stock alert failed: %s", _alert_exc
+        )
 
     db.commit()
     db.refresh(item)

@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
-  Bell,
   Search,
   ChevronDown,
   User,
@@ -10,6 +9,7 @@ import {
   HelpCircle,
 } from 'lucide-react'
 import { useAuthStore } from '../../store/auth'
+import { NotificationBell } from './NotificationBell'
 
 const pageTitles: Record<string, string> = {
   '/dashboard': 'Dashboard',
@@ -18,43 +18,20 @@ const pageTitles: Record<string, string> = {
   '/inventory': 'Inventory Management',
   '/devices': 'Device Management',
   '/audit': 'Audit Logs',
+  '/shift-handover': 'Shift Handover',
   '/reports': 'Reports',
   '/settings': 'Settings',
+  '/notifications': 'Notifications',
 }
 
 export const Header: React.FC = () => {
   const location = useLocation()
   const { user, logout } = useAuthStore()
   const [showUserMenu, setShowUserMenu] = useState(false)
-  const [showNotifications, setShowNotifications] = useState(false)
 
   const pageTitle = Object.entries(pageTitles).find(([path]) =>
     location.pathname.startsWith(path)
   )?.[1] || 'Smart Cabinet'
-
-  const notifications = [
-    {
-      id: '1',
-      title: 'Low Stock Alert',
-      message: 'Metformin 500mg is running low (45 units remaining)',
-      time: '5 min ago',
-      type: 'warning',
-    },
-    {
-      id: '2',
-      title: 'Device Offline',
-      message: 'Smart Cabinet SC-F3-001 has gone offline',
-      time: '12 min ago',
-      type: 'error',
-    },
-    {
-      id: '3',
-      title: 'Order Ready',
-      message: 'Order ORD-2026-000003 is ready for dispensing',
-      time: '25 min ago',
-      type: 'info',
-    },
-  ]
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
@@ -85,57 +62,7 @@ export const Header: React.FC = () => {
           </div>
 
           {/* Notifications */}
-          <div className="relative">
-            <button
-              onClick={() => setShowNotifications(!showNotifications)}
-              className="relative p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors"
-            >
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
-            </button>
-
-            {showNotifications && (
-              <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl border border-slate-200 shadow-lg overflow-hidden animate-fade-in">
-                <div className="p-4 border-b border-slate-100">
-                  <h3 className="font-semibold text-slate-900">Notifications</h3>
-                </div>
-                <div className="max-h-80 overflow-y-auto">
-                  {notifications.map((notif) => (
-                    <div
-                      key={notif.id}
-                      className="p-4 border-b border-slate-50 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className={`w-2 h-2 mt-2 rounded-full ${
-                            notif.type === 'warning'
-                              ? 'bg-amber-500'
-                              : notif.type === 'error'
-                              ? 'bg-red-500'
-                              : 'bg-blue-500'
-                          }`}
-                        />
-                        <div className="flex-1">
-                          <p className="text-sm font-medium text-slate-900">
-                            {notif.title}
-                          </p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {notif.message}
-                          </p>
-                          <p className="text-xs text-slate-400 mt-1">{notif.time}</p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="p-3 bg-slate-50 text-center">
-                  <button className="text-sm text-blue-600 hover:text-blue-700 font-medium">
-                    View all notifications
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <NotificationBell />
 
           {/* User menu */}
           <div className="relative">
