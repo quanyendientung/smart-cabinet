@@ -104,6 +104,26 @@ async def upload_dispense_event(
         },
         ip_address=_client_ip(request),
     )
+
+    # Phase B / Step 1: surface dispense failures and multi-unit
+    # dispenses to the pharmacist bell.
+    try:
+        from app.services.alert_rules import emit_dispense_completed
+        emit_dispense_completed(
+            db,
+            dispense_event_id=dispense_event.id,
+            device_id=event.device_id,
+            user_id=event.user_id,
+            medication_code=event.medication_code,
+            quantity=event.quantity,
+            success=event.success,
+        )
+    except Exception as _alert_exc:  # pragma: no cover - best effort
+        import logging as _logging
+        _logging.getLogger(__name__).warning(
+            "dispense alert failed: %s", _alert_exc
+        )
+
     db.commit()
 
     return {"status": "created", "id": dispense_event.id}
