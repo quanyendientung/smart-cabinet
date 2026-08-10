@@ -136,6 +136,9 @@ coverage/
 # Test databases
 *.db
 
+# Auto-generated report outputs (serve via /reports endpoint, not git)
+smart_cabinet_backend/reports/
+
 # ── Misc project files ──────────────────────────────────────────────────────
 *.local
 *.bak
