@@ -1,0 +1,72 @@
+# Smart Cabinet Ingress
+#
+# Exposes the backend, Grafana and Prometheus behind a single NGINX
+# ingress controller. Replace ``smartcabinet.example.com`` with your
+# real hostname. TLS is mandatory in production; this manifest uses a
+# cert-manager annotation so ``letsencrypt-prod`` issues a cert
+# automatically once cert-manager is installed in the cluster.
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smartcabinet
+  namespace: smartcabinet
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - smartcabinet.example.com
+      secretName: smartcabinet-tls
+  rules:
+    - host: smartcabinet.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8000
+---
+# Separate ingress for the monitoring stack - usually locked behind
+# a VPN / IP allow-list.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: smartcabinet-monitoring
+  namespace: smartcabinet
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - monitoring.example.com
+      secretName: smartcabinet-monitoring-tls
+  rules:
+    - host: monitoring.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000

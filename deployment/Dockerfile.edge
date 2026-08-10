@@ -30,9 +30,17 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 # Copy application code (the edge controller lives at ``edge/src``)
 COPY edge/src /app/src
+COPY edge/scripts /app/scripts
+
+# Provision mock ONNX models so onnxruntime IO succeeds in dev/CI.
+# Operators override ``MODEL_DIR`` + URLs (FACE_MODEL_URL etc.) for
+# production deployment via docker-compose env or k8s ConfigMap.
+ENV MODEL_DIR=/app/models \
+    ALLOW_MOCK_MODELS=1
+RUN python /app/scripts/download_models.py --model-dir /app/models
 
 # Create necessary directories
-RUN mkdir -p /app/logs /app/data /app/models
+RUN mkdir -p /app/logs /app/data
 
 # Expose port (if running HTTP server)
 EXPOSE 5000
