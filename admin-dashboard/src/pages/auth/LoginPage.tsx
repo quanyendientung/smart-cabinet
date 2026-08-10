@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Pill, Eye, EyeOff, Lock, User, Shield } from 'lucide-react'
+import { useNavigate, useLocation } from 'react-router-dom'
+import { Pill, Eye, EyeOff, Lock, User, Shield, AlertCircle } from 'lucide-react'
 import { useAuthStore } from '../../store/auth'
+import { authApi, extractApiError } from '../../lib/api'
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate()
+  const location = useLocation()
   const { login } = useAuthStore()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -12,37 +14,28 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
+  const from =
+    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ||
+    '/dashboard'
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
     setIsLoading(true)
 
     try {
-      // Simulated login - replace with actual API call
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      
-      // Demo credentials check
-      if (username === 'admin' && password === 'Admin123!@#') {
-        login(
-          {
-            id: 'a1000000-0000-0000-0000-000000000001',
-            username: 'admin',
-            email: 'admin@smartcabinet.local',
-            fullName: 'System Administrator',
-            role: 'admin',
-            department: 'IT',
-            isActive: true,
-            mfaEnabled: true,
-          },
-          'demo-access-token',
-          'demo-refresh-token'
-        )
-        navigate('/dashboard')
-      } else {
-        setError('Invalid username or password')
-      }
-    } catch {
-      setError('An error occurred. Please try again.')
+      // Phase A / Step 6: real auth against /api/v1/auth/login.
+      const tokens = await authApi.login({ username, password })
+      // Tokens are stored in the store *before* /me so the api interceptor
+      // can attach the bearer header on the next request.
+      // We still need a user object for the store, so fetch /me now.
+      // (If /me fails we treat the login as failed too.)
+      const user = await authApi.me()
+      login(user, tokens.access_token, tokens.refresh_token ?? '')
+      navigate(from, { replace: true })
+    } catch (err) {
+      const { message } = extractApiError(err, 'Login failed')
+      setError(message || 'Invalid username or password')
     } finally {
       setIsLoading(false)
     }
@@ -71,13 +64,20 @@ export const LoginPage: React.FC = () => {
           {/* Form */}
           <form onSubmit={handleSubmit} className="p-8 space-y-6">
             {error && (
-              <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                {error}
+              <div
+                role="alert"
+                className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <span>{error}</span>
               </div>
             )}
 
             <div>
-              <label htmlFor="username" className="block text-sm font-medium text-slate-700 mb-2">
+              <label
+                htmlFor="username"
+                className="block text-sm font-medium text-slate-700 mb-2"
+              >
                 Username
               </label>
               <div className="relative">
@@ -89,13 +89,17 @@ export const LoginPage: React.FC = () => {
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                   placeholder="Enter your username"
+                  autoComplete="username"
                   required
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-2">
+              <label
+                htmlFor="password"
+                className="block text-sm font-medium text-slate-700 mb-2"
+              >
                 Password
               </label>
               <div className="relative">
@@ -107,14 +111,20 @@ export const LoginPage: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-12 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
                   placeholder="Enter your password"
+                  autoComplete="current-password"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  {showPassword ? (
+                    <EyeOff className="w-5 h-5" />
+                  ) : (
+                    <Eye className="w-5 h-5" />
+                  )}
                 </button>
               </div>
             </div>
@@ -155,12 +165,6 @@ export const LoginPage: React.FC = () => {
               <span>Secured with HIPAA-compliant encryption</span>
             </div>
           </div>
-        </div>
-
-        {/* Demo credentials */}
-        <div className="mt-6 p-4 bg-white/10 backdrop-blur rounded-lg text-center">
-          <p className="text-white/80 text-sm mb-2">Demo Credentials</p>
-          <p className="text-white font-mono text-sm">admin / Admin123!@#</p>
         </div>
       </div>
     </div>
