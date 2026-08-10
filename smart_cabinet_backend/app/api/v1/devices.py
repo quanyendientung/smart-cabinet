@@ -25,6 +25,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
 from sqlalchemy.orm import Session
 
+from app.core.capabilities import parse_capabilities, serialize_capabilities
 from app.core.database import get_db
 from app.core.permissions import (
     require_admin,
@@ -106,6 +107,33 @@ async def require_device_jwt(
 # Endpoints
 # ---------------------------------------------------------------------------
 
+from app.schemas.device import DeviceResponse  # noqa: F401
+
+
+@router.get("/", response_model=list[DeviceResponse])
+async def list_devices(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    location: Optional[str] = Query(None),
+    department: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_clinical_or_admin),
+):
+    """List all registered devices. Restricted to clinical / admin callers.
+
+    Phase A / Step 7: added to support the DevicesPage in the Admin
+    Dashboard, which previously consumed mock data.
+    """
+    query = db.query(Device).filter(Device.is_registered == True)
+
+    if status_filter:
+        query = query.filter(Device.status == status_filter)
+    if location:
+        query = query.filter(Device.location.ilike(f"%{location}%"))
+    if department:
+        query = query.filter(Device.department == department)
+
+    return query.order_by(Device.device_name).all()
+
 
 @router.post("/register", response_model=dict)
 async def register_device(
@@ -152,7 +180,7 @@ async def register_device(
         hardware_version=registration.hardware_version,
         location=registration.location,
         department=registration.department,
-        capabilities=",".join(registration.capabilities),
+        capabilities=serialize_capabilities(registration.capabilities),
         is_registered=True,
         is_online=True,
         status="active",
@@ -295,7 +323,7 @@ async def get_device_config(
         "deviceName": device.device_name,
         "location": device.location,
         "department": device.department,
-        "capabilities": device.capabilities.split(",") if device.capabilities else [],
+        "capabilities": list(parse_capabilities(device.capabilities)),
     }
 
 

@@ -21,6 +21,25 @@ from app.schemas.inventory import (
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
 
+def _enrich_inventory(item: Inventory) -> dict:
+    """Serialize an Inventory model row, enriching with joined names."""
+    return {
+        **{
+            k: getattr(item, k)
+            for k in [
+                "id", "medication_id", "device_id", "quantity",
+                "minimum_quantity", "maximum_quantity", "lot_number",
+                "expiration_date", "bin_location", "unit_cost",
+                "is_active", "is_reserved", "stock_status",
+                "is_expiring_soon", "days_until_expiry",
+                "created_at", "updated_at", "last_restocked_at",
+            ]
+        },
+        "medication_name": item.medication.drug_name if item.medication else None,
+        "device_name": item.device.device_name if item.device else None,
+    }
+
+
 @router.get("/", response_model=InventoryListResponse)
 async def list_inventory(
     page: Pagination = Depends(pagination_params),
@@ -79,7 +98,7 @@ async def list_inventory(
     ).count() if True else 0
 
     return InventoryListResponse(
-        inventory=inventory_items,
+        inventory=[_enrich_inventory(item) for item in inventory_items],
         total=total,
         low_stock_count=low_stock_count,
         expiring_count=expiring_count
@@ -171,7 +190,21 @@ async def get_inventory(
             detail="Inventory item not found"
         )
 
-    return item
+    return {
+        **{
+            k: getattr(item, k)
+            for k in [
+                "id", "medication_id", "device_id", "quantity",
+                "minimum_quantity", "maximum_quantity", "lot_number",
+                "expiration_date", "bin_location", "unit_cost",
+                "is_active", "is_reserved", "stock_status",
+                "is_expiring_soon", "days_until_expiry",
+                "created_at", "updated_at", "last_restocked_at",
+            ]
+        },
+        "medication_name": item.medication.drug_name if item.medication else None,
+        "device_name": item.device.device_name if item.device else None,
+    }
 
 
 @router.post("/", response_model=InventoryResponse, status_code=status.HTTP_201_CREATED)
@@ -217,7 +250,7 @@ async def create_inventory(
     db.commit()
     db.refresh(inventory)
 
-    return inventory
+    return _enrich_inventory(inventory)
 
 
 @router.put("/{inventory_id}", response_model=InventoryResponse)
@@ -243,7 +276,7 @@ async def update_inventory(
     db.commit()
     db.refresh(item)
 
-    return item
+    return _enrich_inventory(item)
 
 
 @router.post("/{inventory_id}/adjust", response_model=InventoryResponse)
@@ -305,7 +338,7 @@ async def adjust_inventory(
     db.commit()
     db.refresh(item)
 
-    return item
+    return _enrich_inventory(item)
 
 
 @router.delete("/{inventory_id}", status_code=status.HTTP_204_NO_CONTENT)
