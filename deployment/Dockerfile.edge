@@ -22,25 +22,34 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Create app directory
 WORKDIR /app
 
-# Copy requirements
-COPY smart_cabinet_edge/requirements.txt /app/requirements.txt
+# Copy requirements (allow either layout)
+COPY edge/requirements.txt /app/requirements.txt
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-# Copy application code
-COPY smart_cabinet_edge/ /app/
+# Copy application code (the edge controller lives at ``edge/src``)
+COPY edge/src /app/src
+COPY edge/scripts /app/scripts
+
+# Provision mock ONNX models so onnxruntime IO succeeds in dev/CI.
+# Operators override ``MODEL_DIR`` + URLs (FACE_MODEL_URL etc.) for
+# production deployment via docker-compose env or k8s ConfigMap.
+ENV MODEL_DIR=/app/models \
+    ALLOW_MOCK_MODELS=1
+RUN python /app/scripts/download_models.py --model-dir /app/models
 
 # Create necessary directories
-RUN mkdir -p /app/logs /app/data /app/models
+RUN mkdir -p /app/logs /app/data
 
 # Expose port (if running HTTP server)
 EXPOSE 5000
 
 # Environment variables
-ENV API_BASE_URL=http://localhost:8000/api/v1
-ENV ENVIRONMENT=development
-ENV LOG_LEVEL=DEBUG
+ENV API_BASE_URL=http://backend:8000/api/v1 \
+    ENVIRONMENT=development \
+    LOG_LEVEL=INFO \
+    PYTHONPATH=/app
 
 # Run the application
-CMD ["python", "-m", "smart_cabinet_edge"]
+CMD ["python", "-m", "src.main"]

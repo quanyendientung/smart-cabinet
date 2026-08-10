@@ -45,7 +45,20 @@ class User(Base):
     controlled_levels = Column(JSON, default=list)
     face_template_ids = Column(JSON, default=list)
     rfid_uid = Column(String(100), unique=True, index=True)
-    
+
+    # ---- MFA (TOTP) ----
+    # ``mfa_secret`` is the base32 TOTP seed. It is only ever used
+    # server-side to verify codes supplied by the user's authenticator
+    # app; the seed itself is never returned to the client after setup.
+    # ``mfa_backup_codes`` is a JSON map of ``{code_hash: True|False}``
+    # where the value flips to ``True`` after the code has been
+    # consumed. Backup codes are returned exactly once, during setup,
+    # so the client is responsible for storing them.
+    mfa_enabled = Column(Boolean, default=False)
+    mfa_secret = Column(String(64), nullable=True)
+    mfa_backup_codes = Column(JSON, default=dict)
+    mfa_setup_pending_secret = Column(String(64), nullable=True)
+
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     last_login = Column(DateTime)

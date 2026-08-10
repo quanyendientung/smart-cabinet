@@ -6,7 +6,7 @@ Enforces Dependency Inversion Principle for testability and modularity.
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Tuple, Optional
+
 import numpy as np
 
 
@@ -19,7 +19,7 @@ class IFaceRecognizer(ABC):
     """
     
     @abstractmethod
-    def extract_biometric_vector(self, frame: np.ndarray) -> Optional[List[float]]:
+    def extract_biometric_vector(self, frame: np.ndarray) -> list[float] | None:
         """
         Detects the primary face in the frame and extracts a normalized
         N-dimensional feature vector for cryptographic verification.
@@ -30,13 +30,12 @@ class IFaceRecognizer(ABC):
         Returns:
             Normalized feature vector (128-D or 512-D) or None if detection fails
         """
-        pass
     
     @abstractmethod
     def compare_vectors(
         self, 
-        vector1: List[float], 
-        vector2: List[float]
+        vector1: list[float], 
+        vector2: list[float]
     ) -> float:
         """
         Compute cosine similarity between two feature vectors.
@@ -48,7 +47,6 @@ class IFaceRecognizer(ABC):
         Returns:
             Cosine similarity score [-1.0 to 1.0]
         """
-        pass
 
 
 class IDrugVerifier(ABC):
@@ -64,7 +62,7 @@ class IDrugVerifier(ABC):
         self, 
         frame: np.ndarray, 
         expected_drug_id: str
-    ) -> Tuple[bool, float]:
+    ) -> tuple[bool, float]:
         """
         Analyzes the physical medication in the camera field of view.
         
@@ -75,20 +73,18 @@ class IDrugVerifier(ABC):
         Returns:
             Tuple of (is_match: bool, confidence: float in [0.0, 1.0])
         """
-        pass
     
     @abstractmethod
     def detect_medication(
         self, 
         frame: np.ndarray
-    ) -> Tuple[Optional[str], float]:
+    ) -> tuple[str | None, float]:
         """
         Detects and classifies any medication in the frame.
         
         Returns:
             Tuple of (detected_drug_id, confidence)
         """
-        pass
 
 
 class IVideoSource(ABC):
@@ -99,24 +95,21 @@ class IVideoSource(ABC):
     """
     
     @abstractmethod
-    def capture_frame(self) -> Optional[np.ndarray]:
+    def capture_frame(self) -> np.ndarray | None:
         """
         Captures a single frame from the video source.
         
         Returns:
             BGR image array (HWC format) or None on failure
         """
-        pass
     
     @abstractmethod
     def is_active(self) -> bool:
         """Check if video source is operational."""
-        pass
     
     @abstractmethod
     def release(self) -> None:
         """Release hardware resources."""
-        pass
 
 
 class IInferenceEngine(ABC):
@@ -137,14 +130,11 @@ class IInferenceEngine(ABC):
         Returns:
             Model output tensor
         """
-        pass
     
     @abstractmethod
-    def get_input_shape(self) -> Tuple[int, ...]:
+    def get_input_shape(self) -> tuple[int, ...]:
         """Get model input dimensions."""
-        pass
     
     @abstractmethod
-    def get_output_names(self) -> List[str]:
+    def get_output_names(self) -> list[str]:
         """Get model output tensor names."""
-        pass

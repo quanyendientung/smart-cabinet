@@ -1,25 +1,16 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-
-interface User {
-  id: string
-  username: string
-  email: string
-  fullName: string
-  role: 'admin' | 'pharmacist' | 'nurse' | 'technician'
-  department?: string
-  isActive: boolean
-  mfaEnabled: boolean
-}
+import type { CurrentUser } from '../lib/api'
 
 interface AuthState {
-  user: User | null
+  user: CurrentUser | null
   accessToken: string | null
   refreshToken: string | null
   isAuthenticated: boolean
-  login: (user: User, accessToken: string, refreshToken: string) => void
+  login: (user: CurrentUser, accessToken: string, refreshToken: string) => void
   logout: () => void
   updateTokens: (accessToken: string, refreshToken: string) => void
+  setUser: (user: CurrentUser) => void
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -29,7 +20,7 @@ export const useAuthStore = create<AuthState>()(
       accessToken: null,
       refreshToken: null,
       isAuthenticated: false,
-      
+
       login: (user, accessToken, refreshToken) =>
         set({
           user,
@@ -37,7 +28,7 @@ export const useAuthStore = create<AuthState>()(
           refreshToken,
           isAuthenticated: true,
         }),
-      
+
       logout: () =>
         set({
           user: null,
@@ -45,15 +36,23 @@ export const useAuthStore = create<AuthState>()(
           refreshToken: null,
           isAuthenticated: false,
         }),
-      
+
       updateTokens: (accessToken, refreshToken) =>
         set({
           accessToken,
           refreshToken,
         }),
+
+      setUser: (user) => set({ user }),
     }),
     {
-      name: 'auth-storage',
-    }
-  )
+      name: 'smart-cabinet-auth',
+      partialize: (state) => ({
+        user: state.user,
+        accessToken: state.accessToken,
+        refreshToken: state.refreshToken,
+        isAuthenticated: state.isAuthenticated,
+      }),
+    },
+  ),
 )

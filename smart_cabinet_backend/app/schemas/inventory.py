@@ -52,6 +52,12 @@ class InventoryResponse(InventoryBase):
     """Schema for inventory response."""
 
     id: str
+    medication_name: Optional[str] = Field(
+        None, description="Drug name from the joined Medication row"
+    )
+    device_name: Optional[str] = Field(
+        None, description="Device name from the joined Device row"
+    )
     is_active: bool
     is_reserved: bool
     stock_status: str

@@ -1,0 +1,35 @@
+# Smart Cabinet Kubernetes kustomization
+#
+# Apply the full stack with:
+#   kubectl apply -k deployment/kubernetes
+#
+# This wraps every individual manifest so the order is reproducible.
+# Individual files can still be applied directly.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: smartcabinet
+
+resources:
+  - namespace.yaml
+  - backend.yaml
+  - postgres.yaml
+  - redis.yaml
+  - edge.yaml
+  - monitoring.yaml
+  - ingress.yaml
+
+# Patch the smartcabinet-secrets Secret with a reminder note for
+# operators; the actual values must be supplied out-of-band (e.g.
+# via a sealed-secret or External Secrets Operator).
+patches:
+  - target:
+      kind: Secret
+      name: smartcabinet-secrets
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          secret-replacement-required: "true"
+          smartcabinet.io/managed-by: "kustomize"

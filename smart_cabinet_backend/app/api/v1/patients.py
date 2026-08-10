@@ -1,4 +1,14 @@
-"""Patient management API endpoints."""
+"""Patient management API endpoints.
+
+Phase A / Step 5 changes
+------------------------
+* All read endpoints now require a clinical-or-admin caller (patients
+  are PHI - Audit 4 / HIPAA).
+* All write endpoints now require a clinical-or-admin caller.
+* ``/{patient_mrn}/sync-his`` is now admin-only because it triggers
+  an external FHIR pipeline (heavy operation, can leak MRN to the
+  external HIS, and is not a routine clinician flow).
+"""
 
 from typing import Optional, List, Dict, Any
 import uuid
@@ -8,10 +18,20 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import get_current_user_id
+from app.core.pagination import Pagination, pagination_params_phi
+from app.core.permissions import (
+    require_admin,
+    require_clinical_or_admin,
+)
 from app.models.patient import Patient
+from app.models.user import User
 from app.schemas.patient import (
-    PatientCreate, PatientUpdate, PatientResponse, PatientSearchResponse
+    PatientBrief,
+    PatientCreate,
+    PatientListResponse,
+    PatientUpdate,
+    PatientResponse,
+    PatientSearchResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -23,7 +43,9 @@ router = APIRouter(prefix="/patients", tags=["Patients"])
 # HIS Sync Endpoint (FHIR R4)
 # ============================================================================
 
-from app.core.config import settings
+from app.core.config import get_settings
+
+settings = get_settings()
 
 
 def get_fhir_sync_service():
@@ -58,6 +80,7 @@ async def synchronize_patient_records(
     patient_mrn: str,
     db: Session = Depends(get_db),
     sync_service=Depends(get_fhir_sync_service),
+    _admin: User = Depends(require_admin),
 ) -> Dict[str, Any]:
     """
     Forces an immediate, synchronous data reconciliation between the internal
@@ -66,6 +89,9 @@ async def synchronize_patient_records(
     Pulls:
     - Patient demographics
     - Active MedicationRequest resources
+
+    Admin-only (Phase A / Step 5): heavy operation, triggers external
+    FHIR calls, and is not a routine clinician flow.
     """
     if sync_service is None:
         raise HTTPException(
@@ -103,16 +129,25 @@ async def synchronize_patient_records(
         )
 
 
-@router.get("/", response_model=List[PatientResponse])
+@router.get("/", response_model=PatientListResponse)
 async def list_patients(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
+    page: Pagination = Depends(pagination_params_phi),
     search: Optional[str] = Query(None, description="Search by name or MRN"),
     is_active: Optional[bool] = Query(None),
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """List all patients with optional filtering and search."""
+    """List patients with optional filtering and search.
+
+    Phase A / Step 6: returns :class:`PatientBrief` rows (no address,
+    phone, email, allergies, or medical_conditions) so a single
+    list call cannot exfiltrate the full PHI set. Use the
+    per-id endpoint to fetch a full record once you have narrowed
+    the result.
+
+    Default cap is 100 rows; the server rejects ``limit`` values
+    above 100 with a 422.
+    """
     query = db.query(Patient)
 
     if search:
@@ -126,18 +161,32 @@ async def list_patients(
     if is_active is not None:
         query = query.filter(Patient.is_active == is_active)
 
-    patients = query.offset(skip).limit(limit).all()
-    return patients
+    total = query.count()
+    patients = (
+        query.order_by(Patient.last_name.asc(), Patient.first_name.asc())
+        .offset(page.skip)
+        .limit(page.limit)
+        .all()
+    )
+    return PatientListResponse(
+        patients=[PatientBrief.model_validate(p) for p in patients],
+        total=total,
+        skip=page.skip,
+        limit=page.limit,
+    )
 
 
 @router.get("/search", response_model=PatientSearchResponse)
 async def search_patients(
     q: str = Query(..., min_length=2, description="Search query"),
-    limit: int = Query(20, ge=1, le=100),
+    page: Pagination = Depends(pagination_params_phi),
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Search patients by name or MRN."""
+    """Search patients by name or MRN. Clinical-or-admin only.
+
+    Phase A / Step 6: returns :class:`PatientBrief` rows only.
+    """
     search_term = f"%{q}%"
     query = db.query(Patient).filter(
         Patient.is_active == True,
@@ -148,18 +197,26 @@ async def search_patients(
     )
 
     total = query.count()
-    patients = query.limit(limit).all()
+    patients = (
+        query.order_by(Patient.last_name.asc(), Patient.first_name.asc())
+        .offset(page.skip)
+        .limit(page.limit)
+        .all()
+    )
 
-    return PatientSearchResponse(patients=patients, total=total)
+    return PatientSearchResponse(
+        patients=[PatientBrief.model_validate(p) for p in patients],
+        total=total,
+    )
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)
 async def get_patient(
     patient_id: str,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Get a specific patient by ID."""
+    """Get a specific patient by ID. Clinical-or-admin only."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
 
     if not patient:
@@ -175,10 +232,9 @@ async def get_patient(
 async def create_patient(
     patient_data: PatientCreate,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Create a new patient."""
-    # Check if MRN already exists
+    """Create a new patient. Clinical-or-admin only."""
     existing = db.query(Patient).filter(Patient.mrn == patient_data.mrn).first()
     if existing:
         raise HTTPException(
@@ -212,9 +268,9 @@ async def update_patient(
     patient_id: str,
     patient_data: PatientUpdate,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Update an existing patient."""
+    """Update an existing patient. Clinical-or-admin only."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
 
     if not patient:
@@ -237,9 +293,9 @@ async def update_patient(
 async def delete_patient(
     patient_id: str,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    _user: User = Depends(require_clinical_or_admin),
 ):
-    """Soft delete a patient (set is_active to False)."""
+    """Soft delete a patient (set is_active to False). Clinical-or-admin only."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
 
     if not patient:

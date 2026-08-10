@@ -24,6 +24,15 @@ class Device(Base):
     is_online = Column(Boolean, default=False)
     last_heartbeat = Column(DateTime)
     status = Column(String(50), default="pending")
+
+    # Per-device shared secret for cabinet->backend authentication.
+    # Stored as a bcrypt hash; the plaintext is never persisted. The
+    # ``device_secret_prefix`` holds the last 4 chars of the plaintext
+    # purely for support/debug visibility (matching the convention used
+    # by most cloud API-key providers). See ``app.core.security`` for
+    # the hashing helpers.
+    device_secret_hash = Column(String(255), nullable=True)
+    device_secret_prefix = Column(String(4), nullable=True)
     
     # System metrics
     uptime_seconds = Column(Integer, default=0)

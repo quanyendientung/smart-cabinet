@@ -1,16 +1,30 @@
-"""Reports API Router."""
+"""Reports API Router.
+
+Phase A / Step 7 changes
+------------------------
+* Fixed a bug where ``created_at`` was being populated with a UUID
+  (a leftover from copy-pasting ``uuid.uuid4()``). Now stores an
+  ISO-8601 timestamp.
+* ``/generate``, ``/status/{report_id}`` and ``/download/{report_id}``
+  now require pharmacist-or-admin. Read access to ``status`` /
+  ``download`` is granted to the original creator OR to any
+  administrator. Audit 4 LOW #3.
+"""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.core.database import get_db
+from app.core.pagination import Pagination, pagination_params
+from app.core.permissions import require_pharmacist_or_admin
+from app.models.user import User
 from app.services.reports.config import (
     ReportType,
     ReportFormat,
@@ -21,13 +35,25 @@ from app.services.reports.generator import ReportGenerator
 from app.services.reports.data_service import ReportDataService
 from app.core.security import get_current_user_id
 
-router = APIRouter()
+router = APIRouter(prefix="/reports", tags=["Reports"])
 
 # Store for tracking report generation status
 report_jobs: Dict[str, Dict[str, Any]] = {}
 
 REPORTS_DIR = Path("reports")
 REPORTS_DIR.mkdir(exist_ok=True)
+
+
+def _can_read_job(user: User, job: Dict[str, Any]) -> bool:
+    """Phase A / Step 7: owner-or-admin access for report status/download.
+
+    Returns True when ``user`` is the original creator of the report
+    OR is an administrator. Otherwise False - the caller will get 403.
+    """
+    role_value = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role_value == "administrator":
+        return True
+    return job.get("created_by") == user.id
 
 
 class ReportFilterRequest(BaseModel):
@@ -63,8 +89,13 @@ class ReportResponse(BaseModel):
 
 
 @router.get("/", response_model=List[Dict[str, Any]])
-async def list_reports():
-    """List all available report types."""
+async def list_reports(_user: User = Depends(require_pharmacist_or_admin)):
+    """List all available report types. Pharmacist-or-admin.
+
+    Phase A / Step 7: the report catalog is the entry point for
+    audit-bearing data exfiltration, so we restrict it to roles
+    that already have the underlying read access.
+    """
     reports = []
     for report_type, config in REPORT_REGISTRY.items():
         reports.append({
@@ -87,9 +118,14 @@ async def generate_report(
     request: GenerateReportRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    actor: User = Depends(require_pharmacist_or_admin),
 ):
-    """Generate a report asynchronously."""
+    """Generate a report asynchronously.
+
+    Phase A / Step 7: pharmacist-or-admin. ``actor.id`` is recorded
+    as ``created_by`` so the owner-or-admin check on status/download
+    resolves cleanly.
+    """
     report_config = REPORT_REGISTRY.get(request.report_type)
     if not report_config:
         raise HTTPException(status_code=404, detail="Report type not found")
@@ -100,8 +136,8 @@ async def generate_report(
         "status": ReportStatus.PROCESSING,
         "report_type": request.report_type,
         "format": request.format,
-        "created_by": current_user_id,
-        "created_at": uuid.uuid4(),
+        "created_by": actor.id,
+        "created_at": datetime.utcnow().isoformat(),
         "filters": request.filters.dict() if request.filters else None,
     }
 
@@ -123,15 +159,22 @@ async def generate_report(
 @router.get("/status/{report_id}")
 async def get_report_status(
     report_id: str,
-    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_pharmacist_or_admin),
 ):
-    """Get the status of a report generation job."""
+    """Get the status of a report generation job.
+
+    Phase A / Step 7: visible to the original creator or any
+    administrator; the previous check ``job["created_by"] ==
+    current_user_id`` blocked admins from seeing pharmacist reports
+    and didn't constrain a brute-force scan of report_ids at all.
+    """
     job = report_jobs.get(report_id)
 
     if not job:
         raise HTTPException(status_code=404, detail="Report not found")
 
-    if job.get("created_by") != current_user_id:
+    if not _can_read_job(actor, job):
         raise HTTPException(status_code=403, detail="Access denied")
 
     return {
@@ -145,15 +188,16 @@ async def get_report_status(
 @router.get("/download/{report_id}")
 async def download_report(
     report_id: str,
-    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_pharmacist_or_admin),
 ):
-    """Download a generated report."""
+    """Download a generated report. Same access policy as status."""
     job = report_jobs.get(report_id)
 
     if not job:
         raise HTTPException(status_code=404, detail="Report not found")
 
-    if job.get("created_by") != current_user_id:
+    if not _can_read_job(actor, job):
         raise HTTPException(status_code=403, detail="Access denied")
 
     if job.get("status") != ReportStatus.COMPLETED:
@@ -187,11 +231,18 @@ async def download_report(
 @router.post("/preview")
 async def preview_report(
     request: GenerateReportRequest,
-    limit: int = Query(default=100, le=1000),
+    page: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
-    current_user_id: str = Depends(get_current_user_id),
+    actor: User = Depends(require_pharmacist_or_admin),
 ):
-    """Preview report data without generating full report."""
+    """Preview report data without generating full report.
+
+    Phase A / Step 7: pharmacist-or-admin. The preview data may
+    include PHI-adjacent fields (patient, controlled substance
+    logs), so restricting to roles that already have read access
+    to those underlying tables keeps the principle of least
+    privilege.
+    """
     report_config = REPORT_REGISTRY.get(request.report_type)
     if not report_config:
         raise HTTPException(status_code=404, detail="Report type not found")
@@ -208,13 +259,13 @@ async def preview_report(
         start_date,
         end_date,
         filters,
-        limit,
+        page.limit,
     )
 
     return {
         "report_type": request.report_type.value,
         "total_records": len(data),
-        "preview": data[:limit],
+        "preview": data[: page.limit],
         "columns": [
             {"key": c.key, "header": c.header}
             for c in report_config.default_columns

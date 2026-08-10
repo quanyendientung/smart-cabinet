@@ -1,5 +1,5 @@
 import React from 'react'
-import { Settings, User, Bell, Shield, Database, Palette, Key, Users } from 'lucide-react'
+import { User, Bell, Shield, Database, Palette, Key, Users } from 'lucide-react'
 
 export const SettingsPage: React.FC = () => {
   return (

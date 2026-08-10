@@ -12,10 +12,81 @@ from app.core.security import get_current_user_id
 from app.core.config import get_settings
 from app.models.user import User
 from app.models.order import MedicationOrder
+from app.models.inventory import Inventory
 from app.his import FHIRApiClient, FhirSynchronizationService
+from app.schemas.order import project_order
 
 router = APIRouter(prefix="/sync", tags=["Synchronization"])
 settings = get_settings()
+
+
+def _orders_for_device(db: Session, device_id: str) -> list[MedicationOrder]:
+    """Return all MedicationOrder rows that touch the given device.
+
+    The redesigned model has no `MedicationOrder.device_id` column.
+    The device association now lives on `Inventory.device_id`, joined
+    through `OrderItem.medication_id`. We collect every order whose
+    first/only item points at an inventory row on this device.
+    """
+    from app.models.order import OrderItem
+
+    medication_ids = [
+        row[0]
+        for row in db.query(Inventory.medication_id)
+        .filter(Inventory.device_id == device_id)
+        .all()
+    ]
+    if not medication_ids:
+        return []
+    return (
+        db.query(MedicationOrder)
+        .join(OrderItem, OrderItem.order_id == MedicationOrder.id)
+        .filter(OrderItem.medication_id.in_(medication_ids))
+        .all()
+    )
+
+
+def _serialize_order_for_sync(order: MedicationOrder) -> dict:
+    """Project a MedicationOrder into the legacy camelCase sync wire shape.
+
+    Returns only the fields the edge controller consumes; anything else
+    is dropped to avoid leaking internal fields over the wire.
+    """
+    flat = project_order(order, order.order_items[0] if order.order_items else None)
+    return {
+        "orderId": flat["id"],
+        "patientId": flat["patient_id"],
+        "patientName": flat["patient_name"],
+        "medicationCode": flat["medication_code"],
+        "medicationName": flat["drug_name"],
+        "dosage": flat["dosage"],
+        "route": flat["route"],
+        "frequency": flat["frequency"],
+        "prescribedBy": flat["prescribed_by"],
+        "binId": flat["bin_id"],
+        "quantityOrdered": flat["quantity_ordered"],
+        "quantityDispensed": flat["quantity_dispensed"],
+        "controlledLevel": flat["controlled_level"],
+        "status": flat["status"],
+        "instructions": flat["instructions"],
+        "startTime": flat["start_time"].isoformat() if flat["start_time"] else None,
+        "endTime": flat["end_time"].isoformat() if flat["end_time"] else None,
+    }
+
+
+def _serialize_order_minimal(order: MedicationOrder) -> dict:
+    """Subset used by incremental sync — only the changed bits."""
+    flat = project_order(order, order.order_items[0] if order.order_items else None)
+    return {
+        "orderId": flat["id"],
+        "patientId": flat["patient_id"],
+        "patientName": flat["patient_name"],
+        "medicationCode": flat["medication_code"],
+        "medicationName": flat["drug_name"],
+        "quantityOrdered": flat["quantity_ordered"],
+        "quantityDispensed": flat["quantity_dispensed"],
+        "status": flat["status"],
+    }
 
 
 @router.get("/full")
@@ -28,22 +99,28 @@ async def full_sync(
     """Perform a full sync of all data for a device."""
     last_sync = None
     if since:
-        last_sync = datetime.fromisoformat(since.replace('Z', '+00:00'))
-    
+        try:
+            last_sync = datetime.fromisoformat(since.replace('Z', '+00:00'))
+        except ValueError:
+            last_sync = None
+
     # Sync users
     user_query = db.query(User)
     if last_sync:
         user_query = user_query.filter(User.updated_at >= last_sync)
     users = user_query.all()
-    
+
     # Sync orders for device
-    order_query = db.query(MedicationOrder)
     if device_id:
-        order_query = order_query.filter(MedicationOrder.device_id == device_id)
-    if last_sync:
-        order_query = order_query.filter(MedicationOrder.updated_at >= last_sync)
-    orders = order_query.all()
-    
+        orders = _orders_for_device(db, device_id)
+        if last_sync:
+            orders = [o for o in orders if o.updated_at and o.updated_at >= last_sync]
+    else:
+        order_query = db.query(MedicationOrder)
+        if last_sync:
+            order_query = order_query.filter(MedicationOrder.updated_at >= last_sync)
+        orders = order_query.all()
+
     return {
         "syncId": str(uuid.uuid4()),
         "lastSyncTime": datetime.utcnow().isoformat(),
@@ -67,28 +144,7 @@ async def full_sync(
             }
             for u in users
         ],
-        "orders": [
-            {
-                "orderId": o.id,
-                "patientId": o.patient_id,
-                "patientName": o.patient_name,
-                "medicationCode": o.drug_code,
-                "medicationName": o.drug_name,
-                "dosage": o.dosage,
-                "route": o.route,
-                "frequency": o.frequency,
-                "prescribedBy": o.prescribed_by,
-                "binId": o.bin_id,
-                "quantityOrdered": o.quantity_ordered,
-                "quantityDispensed": o.quantity_dispensed,
-                "controlledLevel": o.controlled_level,
-                "status": o.status.value if hasattr(o.status, 'value') else o.status,
-                "instructions": o.instructions,
-                "startTime": o.start_time.isoformat() if o.start_time else None,
-                "endTime": o.end_time.isoformat() if o.end_time else None,
-            }
-            for o in orders
-        ],
+        "orders": [_serialize_order_for_sync(o) for o in orders],
     }
 
 
@@ -102,20 +158,22 @@ async def incremental_sync(
     """Perform an incremental sync of changed data."""
     last_sync = None
     if since:
-        last_sync = datetime.fromisoformat(since.replace('Z', '+00:00'))
-    
+        try:
+            last_sync = datetime.fromisoformat(since.replace('Z', '+00:00'))
+        except ValueError:
+            last_sync = None
+
     # Get updated users
     user_query = db.query(User)
     if last_sync:
         user_query = user_query.filter(User.updated_at >= last_sync)
     users = user_query.all()
-    
-    # Get updated orders
-    order_query = db.query(MedicationOrder).filter(MedicationOrder.device_id == device_id)
+
+    # Get updated orders for this device
+    orders = _orders_for_device(db, device_id)
     if last_sync:
-        order_query = order_query.filter(MedicationOrder.updated_at >= last_sync)
-    orders = order_query.all()
-    
+        orders = [o for o in orders if o.updated_at and o.updated_at >= last_sync]
+
     return {
         "syncId": str(uuid.uuid4()),
         "lastSyncTime": datetime.utcnow().isoformat(),
@@ -135,19 +193,7 @@ async def incremental_sync(
             }
             for u in users
         ],
-        "orders": [
-            {
-                "orderId": o.id,
-                "patientId": o.patient_id,
-                "patientName": o.patient_name,
-                "medicationCode": o.drug_code,
-                "medicationName": o.drug_name,
-                "quantityOrdered": o.quantity_ordered,
-                "quantityDispensed": o.quantity_dispensed,
-                "status": o.status.value if hasattr(o.status, 'value') else o.status,
-            }
-            for o in orders
-        ],
+        "orders": [_serialize_order_minimal(o) for o in orders],
     }
 
 

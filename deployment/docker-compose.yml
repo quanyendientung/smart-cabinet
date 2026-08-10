@@ -311,6 +311,39 @@ services:
       - smartcabinet-network
 
   # ===========================================
+  # Edge Controller (development/test only)
+  # ===========================================
+  # NOTE: In production the edge controller runs on dedicated edge
+  # hardware (Raspberry Pi / industrial SBC) and is NOT a container
+  # on this Compose stack. This service exists so that integration
+  # tests and developer workstations can run the edge code against
+  # the backend without flashing an SD card. Build context is the
+  # repository root so ``COPY edge/...`` resolves correctly.
+  edge:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.edge
+    container_name: smartcabinet-edge
+    restart: "no"
+    environment:
+      API_BASE_URL: http://backend:8000/api/v1
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DEVICE_ID: ${EDGE_DEVICE_ID:-edge-dev-001}
+      DEVICE_SECRET: ${EDGE_DEVICE_SECRET:-}
+      PYTHONPATH: /app
+    volumes:
+      - ../edge/src:/app/src:ro
+      - edge_logs:/app/logs
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - smartcabinet-network
+    profiles:
+      - edge
+
+  # ===========================================
   # Backup Service (manual trigger)
   # ===========================================
   backup:
@@ -375,6 +408,8 @@ volumes:
   grafana_data:
     driver: local
   alertmanager_data:
+    driver: local
+  edge_logs:
     driver: local
 
 # ===========================================

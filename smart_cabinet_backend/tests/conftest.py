@@ -2,7 +2,14 @@
 Test configuration and fixtures for the backend.
 """
 
+import os
 import pytest
+
+# IMPORTANT: Allow insecure secrets (e.g. the default ``secret_key`` in
+# ``app.core.config``) when running the test suite. Production deployments
+# must never set this. Phase A / Step 1.
+os.environ.setdefault("ALLOW_INSECURE_SECRETS", "1")
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker

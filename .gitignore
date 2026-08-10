@@ -1,0 +1,149 @@
+# ── Environment / secrets ────────────────────────────────────────────────────
+# Real secrets must never be committed. .env.example files are kept as
+# templates so the supported variables stay discoverable.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+/lib/
+/lib64/
+parts/
+sdist/
+/var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.ENV/
+
+# pytest / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.cache
+coverage.xml
+*.cover
+
+# mypy / linters
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+dmypy.json
+
+# Jupyter
+.ipynb_checkpoints
+profile_default/
+
+# ── Node / JS / TS ───────────────────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Build outputs
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Next.js / Nuxt
+.next/
+.nuxt/
+.nitro/
+.cache/
+.output/
+
+# Vite
+.vite/
+admin-dashboard/dist/
+admin-dashboard/build/
+
+# ── IDE / editor ─────────────────────────────────────────────────────────────
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json.example
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Logs ─────────────────────────────────────────────────────────────────────
+logs/
+*.log
+*.log.*
+*.pid
+*.seed
+*.pid.lock
+
+# Edge pytest baseline / run output
+edge-pytest-*.txt
+
+# ── Local credentials / keys ─────────────────────────────────────────────────
+*.pem
+*.key
+*.crt
+*.p12
+secrets/
+credentials/
+
+# ── Docker / deployment overrides ───────────────────────────────────────────
+# Keep .env.example checked in; ignore operator-provided overrides.
+deployment/.env
+deployment/.env.*
+deployment/secrets/
+deployment/ssl/
+
+# ── OS / misc ───────────────────────────────────────────────────────────────
+.history/
+.sass-cache/
+.tmp/
+temp/
+
+# ── Test artefacts ──────────────────────────────────────────────────────────
+playwright-report/
+playwright/.cache/
+test-results/
+coverage/
+
+# Test databases
+*.db
+
+# Auto-generated report outputs (serve via /reports endpoint, not git)
+smart_cabinet_backend/reports/
+
+# ── Misc project files ──────────────────────────────────────────────────────
+*.local
+*.bak
+*.swp
+*.tmp
+
+# Vite TypeScript declarations (auto-generated)
+admin-dashboard/src/vite-env.d.ts

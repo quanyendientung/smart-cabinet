@@ -1,0 +1,101 @@
+# Smart Cabinet Edge Controller (Kubernetes-hosted, dev/test only)
+#
+# In production, the edge controller runs on dedicated edge hardware
+# (Raspberry Pi / industrial SBC) and talks to the backend over the
+# hospital network. This manifest lets you run the edge controller
+# inside the cluster for integration tests; do not use it for real
+# device fleets.
+#
+# Apply order: 001_namespace.yaml -> 002_secrets.yaml -> ... ->
+#   004_edge.yaml
+
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: edge
+  namespace: smartcabinet
+  labels:
+    app: edge
+    tier: edge
+spec:
+  selector:
+    matchLabels:
+      app: edge
+  template:
+    metadata:
+      labels:
+        app: edge
+        tier: edge
+    spec:
+      # Edge controllers are privileged because they talk to GPIO,
+      # I2C, SPI and the (optional) TPM. Do not run this in a cluster
+      # you don't trust.
+      containers:
+        - name: edge
+          image: smartcabinet/edge:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: API_BASE_URL
+              value: http://backend.smartcabinet.svc.cluster.local:8000/api/v1
+            - name: DEVICE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: DEVICE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: smartcabinet-secrets
+                  key: device-secret
+            - name: ENVIRONMENT
+              valueFrom:
+                configMapKeyRef:
+                  name: smartcabinet-config
+                  key: environment
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: smartcabinet-config
+                  key: log-level
+            - name: PYTHONPATH
+              value: /app
+          ports:
+            - containerPort: 5000
+              name: http
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: data
+              mountPath: /app/data
+            - name: models
+              mountPath: /app/models
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        - name: models
+          # Edge models are large and versioned; an emptyDir here means
+          # the init container (omitted for brevity) must populate them,
+          # or you can swap this for a PersistentVolume backed by NFS.
+          emptyDir: {}
+      restartPolicy: Always

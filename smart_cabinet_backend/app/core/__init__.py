@@ -9,7 +9,11 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     get_current_user_id,
-    verify_role,
+    require_admin,
+    assert_last_admin_preserved,
+    revoke_token,
+    is_token_revoked,
+    get_current_active_user,
 )
 
 __all__ = [
@@ -25,5 +29,9 @@ __all__ = [
     "create_refresh_token",
     "decode_token",
     "get_current_user_id",
-    "verify_role",
+    "require_admin",
+    "assert_last_admin_preserved",
+    "revoke_token",
+    "is_token_revoked",
+    "get_current_active_user",
 ]

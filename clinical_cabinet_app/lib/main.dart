@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/login_screen.dart';
 import 'features/auth/presentation/providers.dart';
+import 'features/dispense/presentation/dispense_screen.dart';
+import 'features/inventory/presentation/inventory_screen.dart';
+import 'features/mfa/presentation/mfa_setup_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,14 +45,15 @@ class _ClinicalCabinetAppState extends ConsumerState<ClinicalCabinetApp> {
         final authState = ref.read(authNotifierProvider);
         final isAuthenticated = authState is AuthAuthenticated;
         final isOnLogin = state.matchedLocation == '/login';
+        final isOnMfaSetup = state.matchedLocation == '/mfa-setup';
 
         // If authenticated and on login, redirect to home
         if (isAuthenticated && isOnLogin) {
           return '/home';
         }
 
-        // If not authenticated and not on login, redirect to login
-        if (!isAuthenticated && !isOnLogin) {
+        // If not authenticated and not on login (or MFA setup), go to login
+        if (!isAuthenticated && !isOnLogin && !isOnMfaSetup) {
           return '/login';
         }
 
@@ -62,6 +67,11 @@ class _ClinicalCabinetAppState extends ConsumerState<ClinicalCabinetApp> {
           builder: (context, state) => const LoginScreen(),
         ),
         GoRoute(
+          path: '/mfa-setup',
+          name: 'mfa-setup',
+          builder: (context, state) => const MfaSetupScreen(),
+        ),
+        GoRoute(
           path: '/home',
           name: 'home',
           builder: (context, state) => const _HomeScreen(),
@@ -69,12 +79,12 @@ class _ClinicalCabinetAppState extends ConsumerState<ClinicalCabinetApp> {
         GoRoute(
           path: '/inventory',
           name: 'inventory',
-          builder: (context, state) => const _InventoryScreen(),
+          builder: (context, state) => const InventoryScreen(),
         ),
         GoRoute(
           path: '/dispense',
           name: 'dispense',
-          builder: (context, state) => const _DispenseScreen(),
+          builder: (context, state) => const DispenseScreen(),
         ),
       ],
     );
@@ -101,7 +111,7 @@ class _AuthNotifierListener extends ChangeNotifier {
   final Ref _ref;
 }
 
-/// Home screen (placeholder).
+/// Home screen with feature shortcuts.
 class _HomeScreen extends ConsumerWidget {
   const _HomeScreen();
 
@@ -114,7 +124,13 @@ class _HomeScreen extends ConsumerWidget {
         title: const Text('Smart Cabinet'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.shield_outlined),
+            tooltip: 'Set up MFA',
+            onPressed: () => context.pushNamed('mfa-setup'),
+          ),
+          IconButton(
             icon: const Icon(Icons.logout),
+            tooltip: 'Sign out',
             onPressed: () {
               ref.read(authNotifierProvider.notifier).logout();
             },
@@ -157,18 +173,24 @@ class _HomeScreen extends ConsumerWidget {
                     onTap: () => context.goNamed('dispense'),
                   ),
                   _DashboardCard(
+                    title: 'MFA Setup',
+                    subtitle: 'Enable 2FA',
+                    icon: Icons.shield_outlined,
+                    color: Colors.deepPurple,
+                    onTap: () => context.pushNamed('mfa-setup'),
+                  ),
+                  _DashboardCard(
                     title: 'Reports',
                     subtitle: 'View activity logs',
                     icon: Icons.assessment_outlined,
                     color: Colors.orange,
-                    onTap: () {},
-                  ),
-                  _DashboardCard(
-                    title: 'Settings',
-                    subtitle: 'App preferences',
-                    icon: Icons.settings_outlined,
-                    color: Colors.grey,
-                    onTap: () {},
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Use the admin dashboard for reports'),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -224,48 +246,6 @@ class _DashboardCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Inventory screen (placeholder).
-class _InventoryScreen extends StatelessWidget {
-  const _InventoryScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Inventory'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.goNamed('home'),
-        ),
-      ),
-      body: const Center(
-        child: Text('Inventory Management - Coming Soon'),
-      ),
-    );
-  }
-}
-
-/// Dispense screen (placeholder).
-class _DispenseScreen extends StatelessWidget {
-  const _DispenseScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dispense'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.goNamed('home'),
-        ),
-      ),
-      body: const Center(
-        child: Text('Medication Dispensing - Coming Soon'),
       ),
     );
   }

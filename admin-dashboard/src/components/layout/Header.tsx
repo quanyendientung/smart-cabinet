@@ -144,11 +144,11 @@ export const Header: React.FC = () => {
               className="flex items-center gap-3 p-2 hover:bg-slate-100 rounded-lg transition-colors"
             >
               <div className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center text-white font-medium text-sm">
-                {user?.fullName?.charAt(0) || 'A'}
+                {user?.full_name?.charAt(0) || 'A'}
               </div>
               <div className="text-left hidden md:block">
                 <p className="text-sm font-medium text-slate-900">
-                  {user?.fullName || 'Admin User'}
+                  {user?.full_name || 'Admin User'}
                 </p>
                 <p className="text-xs text-slate-500">{user?.role || 'Administrator'}</p>
               </div>
@@ -159,7 +159,7 @@ export const Header: React.FC = () => {
               <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl border border-slate-200 shadow-lg overflow-hidden animate-fade-in">
                 <div className="p-4 border-b border-slate-100">
                   <p className="text-sm font-medium text-slate-900">
-                    {user?.fullName || 'Admin User'}
+                    {user?.full_name || 'Admin User'}
                   </p>
                   <p className="text-xs text-slate-500">{user?.email || 'admin@example.com'}</p>
                 </div>

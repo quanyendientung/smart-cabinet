@@ -20,7 +20,6 @@ Wiring:
 """
 
 import logging
-from typing import Optional
 
 from .interfaces import IDoorController
 
@@ -29,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 class HardwareNotAvailableError(Exception):
     """Raised when GPIO hardware is not available (e.g., not on Raspberry Pi)."""
-    pass
 
 
 class MagneticLockController(IDoorController):
@@ -50,15 +48,15 @@ class MagneticLockController(IDoorController):
         self,
         relay_pin: int = 17,
         sensor_pin: int = 27,
-        buzzer_pin: Optional[int] = None,
+        buzzer_pin: int | None = None,
     ):
         self.relay_pin = relay_pin
         self.sensor_pin = sensor_pin
         self.buzzer_pin = buzzer_pin
         
-        self._relay: Optional[object] = None
-        self._door_sensor: Optional[object] = None
-        self._buzzer: Optional[object] = None
+        self._relay: object | None = None
+        self._door_sensor: object | None = None
+        self._buzzer: object | None = None
         self._is_unlocked: bool = False
         
         self._initialize_hardware()
@@ -66,7 +64,7 @@ class MagneticLockController(IDoorController):
     def _initialize_hardware(self) -> None:
         """Initialize GPIO devices with proper configuration."""
         try:
-            from gpiozero import DigitalOutputDevice, Button, Buzzer
+            from gpiozero import Button, Buzzer, DigitalOutputDevice
             
             # Initialize lock relay (active_low for low-level trigger)
             self._relay = DigitalOutputDevice(
@@ -212,6 +210,7 @@ class MockDoorController(IDoorController):
         self._door_closed = True
         self._unlock_count = 0
         self._lock_count = 0
+        self._closed = True
         
         logger.info("MockDoorController initialized (no hardware)")
     
@@ -228,6 +227,9 @@ class MockDoorController(IDoorController):
     def is_closed(self) -> bool:
         return self._door_closed
     
+    def is_locked(self) -> bool:
+        return not self._is_unlocked
+    
     def set_door_state(self, closed: bool) -> None:
         """Set simulated door state for testing."""
         self._door_closed = closed
@@ -239,3 +241,7 @@ class MockDoorController(IDoorController):
     @property
     def lock_count(self) -> int:
         return self._lock_count
+    
+    def close(self) -> None:
+        """Release mock resources (no-op)."""
+        logger.info("MockDoorController: Releasing mock resources")
