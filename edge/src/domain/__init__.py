@@ -5,9 +5,24 @@ from .clinical_workflows import (
     EmergencyOverrideResult,
     HandoverInitiationResult,
 )
+from .shift_handover import (
+    ShiftHandoverStateMachine,
+    HandoverStarted,
+    HandoverSigned,
+    HandoverCompleted,
+    HandoverExpired,
+    HandoverCancelled,
+)
 
 __all__ = [
     "ClinicalWorkflowClient",
     "EmergencyOverrideResult",
     "HandoverInitiationResult",
+    # Shift handover
+    "ShiftHandoverStateMachine",
+    "HandoverStarted",
+    "HandoverSigned",
+    "HandoverCompleted",
+    "HandoverExpired",
+    "HandoverCancelled",
 ]

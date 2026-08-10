@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     auth, users, devices, orders, audit, dispense, sync, his, reports,
-    patients, inventory, websocket, notifications,
+    patients, inventory, websocket, notifications, dual_auth,
 )
 
 api_router = APIRouter()
@@ -21,4 +21,5 @@ api_router.include_router(reports.router)
 api_router.include_router(patients.router)
 api_router.include_router(inventory.router)
 api_router.include_router(notifications.router)
+api_router.include_router(dual_auth.router)
 # WebSocket router is mounted separately in main.py

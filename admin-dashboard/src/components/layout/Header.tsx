@@ -18,6 +18,7 @@ const pageTitles: Record<string, string> = {
   '/inventory': 'Inventory Management',
   '/devices': 'Device Management',
   '/audit': 'Audit Logs',
+  '/shift-handover': 'Shift Handover',
   '/reports': 'Reports',
   '/settings': 'Settings',
   '/notifications': 'Notifications',

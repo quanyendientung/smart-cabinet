@@ -156,6 +156,27 @@ def test_device(db) -> Device:
 
 
 @pytest.fixture
+def test_device_2(db) -> Device:
+    """Create a second test device for tests that need multiple devices."""
+    device = Device(
+        id="test-device-002",
+        device_name="Test Cabinet 2",
+        device_type="smart_cabinet",
+        firmware_version="1.0.0",
+        location="Test Room 2",
+        department="ICU",
+        capabilities="face_recognition,rfid",
+        is_registered=True,
+        is_online=True,
+        status="active",
+    )
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+@pytest.fixture
 def auth_token(client, test_user) -> str:
     """Get an authentication token for the test user."""
     response = client.post(

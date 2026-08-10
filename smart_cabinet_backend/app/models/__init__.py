@@ -11,6 +11,7 @@ from app.models.inventory import Inventory
 from app.models.token_blacklist import TokenBlacklist
 from app.models.notification import Notification, NotificationCategory, NotificationSeverity
 from app.models.notification_subscription import NotificationSubscription
+from app.models.shift_handover import ShiftHandover, HandoverStatus
 
 __all__ = [
     "User",
@@ -27,4 +28,6 @@ __all__ = [
     "NotificationCategory",
     "NotificationSeverity",
     "NotificationSubscription",
+    "ShiftHandover",
+    "HandoverStatus",
 ]
